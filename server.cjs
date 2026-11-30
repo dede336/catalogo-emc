@@ -1,8 +1,8 @@
 'use strict';
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {pipeline}=require('node:stream');
-const {createGzip}=require('node:zlib');
-const {createShareHandler,modelSource,readModel}=require('./share.cjs');
+const {createGzip,createBrotliDecompress}=require('node:zlib');
+const {createShareHandler,modelSource,readModel,locateAsset}=require('./share.cjs');
 const {createCatalogAccounts}=require('./accounts.cjs');
 const {productForAsset,productForModel}=require('./diversos.cjs');
 const {createSpaceChecklistHandler}=require('./space-checklist.cjs');
@@ -89,23 +89,26 @@ const server=http.createServer(async(req,res)=>{
   }
  }
  const file=path.resolve(root,entry||'.'+pathname);if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
- let stat;try{stat=await fs.promises.stat(file);if(!stat.isFile())throw Error()}catch{res.writeHead(404).end();return}
+ let asset;
+ try{asset=await locateAsset(file);if(!asset.stat.isFile())throw Error()}catch{res.writeHead(404).end();return}
+ const {stat,packed}=asset;
  const extension=path.extname(file);
  const compressible=extension==='.glb' && stat.size>=512*1024;
- const acceptsGzip=(req.headers['accept-encoding']||'').split(',').some(value=>{
+ const acceptsEncoding=name=>(req.headers['accept-encoding']||'').split(',').some(value=>{
   const [encoding,...parameters]=value.trim().toLowerCase().split(';');
-  return encoding.trim()==='gzip' && !parameters.some(parameter=>/^q\s*=\s*0(?:\.0*)?$/.test(parameter.trim()));
+  return encoding.trim()===name && !parameters.some(parameter=>/^q\s*=\s*0(?:\.0*)?$/.test(parameter.trim()));
  });
- const compressed=compressible && acceptsGzip;
+ const encoding=packed&&acceptsEncoding('br')?'br':compressible&&acceptsEncoding('gzip')?'gzip':null;
  const headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':entry||restricted?'no-store':'private, max-age=86400'};
- if(compressible) headers.Vary='Accept-Encoding';
- if(compressed) headers['Content-Encoding']='gzip';
- else headers['Content-Length']=stat.size;
+ if(compressible||packed) headers.Vary='Accept-Encoding';
+ if(encoding) headers['Content-Encoding']=encoding;
+ if(encoding==='br'||(!encoding&&!packed)) headers['Content-Length']=stat.size;
  res.writeHead(200,headers);
  if(req.method==='HEAD'){res.end();return}
- const stream=fs.createReadStream(file);
- if(compressed) pipeline(stream,createGzip({level:1}),res,()=>{});
- else pipeline(stream,res,()=>{});
+ const streams=[fs.createReadStream(asset.file)];
+ if(packed&&encoding!=='br') streams.push(createBrotliDecompress());
+ if(encoding==='gzip') streams.push(createGzip({level:1}));
+ pipeline(...streams,res,()=>{});
 });
 server.listen(Number(process.env.PORT||8080),process.env.HOST||'127.0.0.1',()=>console.log('Catálogo EMC iniciado.'));
 

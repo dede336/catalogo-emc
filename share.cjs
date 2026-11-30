@@ -4,10 +4,11 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
-const { gunzip } = require('node:zlib');
+const { gunzip, brotliDecompress } = require('node:zlib');
 
 const deriveKey = promisify(crypto.pbkdf2);
 const unzip = promisify(gunzip);
+const unpackGlb = promisify(brotliDecompress);
 const lifetime = 7 * 24 * 60 * 60;
 const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|ext[0-9]{4})$/;
 const babyModels = new Map([
@@ -102,8 +103,24 @@ function modelSource(html, model) {
   return {salt,iv,file};
 }
 
+async function locateAsset(file) {
+  try {
+    return {file,stat:await fs.stat(file),packed:false};
+  } catch (error) {
+    if (error.code !== 'ENOENT' || !/(?:^|\/)assets\/exterior\/\d{4}\.glb$/.test(file)) throw error;
+    const packedFile = file+'.br';
+    return {file:packedFile,stat:await fs.stat(packedFile),packed:true};
+  }
+}
+
 async function readModel(source, root, password) {
-  const data = await fs.readFile(path.join(root,source.file));
+  const file = path.join(root,source.file);
+  if (source.exterior) {
+    const asset = await locateAsset(file);
+    const data = await fs.readFile(asset.file);
+    return asset.packed ? unpackGlb(data,{maxOutputLength:100*1024*1024}) : data;
+  }
+  const data = await fs.readFile(file);
   if (!source.salt) return data;
   const key = await deriveKey(password,Buffer.from(source.salt,'base64'),250000,32,'sha256');
   const decipher = crypto.createDecipheriv('aes-256-gcm',key,Buffer.from(source.iv,'base64'));
@@ -211,11 +228,11 @@ function createShareHandler({root,password,authorized,canOpenModel}) {
         }
         if (!await canOpenModel(req,model)) return message(res,403,'Este brinquedo precisa de liberação do administrador.');
         if (source.exterior) {
-          const stat = await fs.stat(path.join(root,source.file)).catch(error => {
+          const asset = await locateAsset(path.join(root,source.file)).catch(error => {
             if (error.code !== 'ENOENT') throw error;
             return null;
           });
-          if (!stat?.isFile()) return message(res,404,'Modelo indisponível.');
+          if (!asset?.stat.isFile()) return message(res,404,'Modelo indisponível.');
         }
         const expires = Math.floor(Date.now()/1000)+lifetime;
         const payload = model+'.'+expires+'.'+crypto.randomBytes(16).toString('hex');
@@ -295,4 +312,4 @@ function createShareHandler({root,password,authorized,canOpenModel}) {
   };
 }
 
-module.exports = {createShareHandler,modelSource,readModel};
+module.exports = {createShareHandler,modelSource,readModel,locateAsset};
