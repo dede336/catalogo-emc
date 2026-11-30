@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {validCpf} = require('./accounts.cjs');
 const {createSaleDocuments} = require('./sale-documents.cjs');
+const {quotePage} = require('./sale-quote.cjs');
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noStore = {'Cache-Control':'no-store'};
 
@@ -124,6 +125,8 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
     const customer=typeof data.customer==='string'?data.customer.trim():'';
     if (!customer || customer.length>150) fail(400,'Informe o nome do cliente.');
     if (!Array.isArray(data.items) || !data.items.length || data.items.length>40) fail(400,'Inclua de 1 a 40 itens na venda.');
+    const kind=data.kind ?? 'sale';
+    if (!['sale','quote'].includes(kind)) fail(400,'Tipo de documento inválido.');
     const client = {
       cpf: typeof data.cpf==='string'?data.cpf.trim():'',
       email: typeof data.email==='string'?data.email.trim():'',
@@ -151,7 +154,7 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
         newId=crypto.randomUUID();
         const record={
           number:records.length+1,id:newId,requestId:data.requestId,customer,sellerId:current.id,sellerName,
-          items,totalCents:items.reduce((total,line)=>total+line.totalCents,0),status:'pending',createdAt:new Date().toISOString(),
+          items,totalCents:items.reduce((total,line)=>total+line.totalCents,0),kind,status:kind==='quote'?'quoted':'pending',createdAt:new Date().toISOString(),
           privateDetails:await documents.details(newId,client),
           attachments:await documents.collect(current.id,data.requestId,manifest,newId),
         };
@@ -170,17 +173,24 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
     const approval=pathname.match(/^\/api\/sales\/([a-f0-9-]{36})\/approve$/);
     const upload=pathname.match(/^\/api\/sales\/uploads\/([a-f0-9-]{36})\/([0-5])\/([0-9]|1[0-5])$/);
     const download=pathname.match(/^\/api\/sales\/([a-f0-9-]{36})\/attachments\/([0-5])$/);
+    const quote=pathname.match(/^\/vendas\/orcamento\/([a-f0-9-]{36})$/);
     const page=pathname==='/vendas';
-    if (!page && pathname!=='/api/sales' && pathname!=='/api/sales/products' && !approval && !upload && !download) return false;
+    if (!page && !quote && pathname!=='/api/sales' && pathname!=='/api/sales/products' && !approval && !upload && !download) return false;
     const current=accounts.session(req);
     if (!['emc','admin'].includes(current?.role)) {
-      if (page && !current && ['GET','HEAD'].includes(req.method)) res.writeHead(303,{...noStore,Location:'/conta'}).end();
+      if ((page||quote) && !current && ['GET','HEAD'].includes(req.method)) res.writeHead(303,{...noStore,Location:'/conta'}).end();
       else send(res,current?403:401,{message:'Entre com uma conta EMC para acessar vendas.'});
       return true;
     }
     try {
       if (page && ['GET','HEAD'].includes(req.method)) {
         const html=await fs.readFile(path.join(root,'vendas.html'));
+        res.writeHead(200,{...noStore,'Content-Type':'text/html; charset=utf-8'}).end(req.method==='HEAD'?undefined:html);
+      } else if (quote && ['GET','HEAD'].includes(req.method)) {
+        const sale=(await load()).find(item=>item.id===quote[1] && item.kind==='quote' &&
+          (current.role==='admin'||item.sellerId===current.id));
+        if(!sale)fail(404,'Orçamento não encontrado.');
+        const html=quotePage(await documents.publicSale(sale));
         res.writeHead(200,{...noStore,'Content-Type':'text/html; charset=utf-8'}).end(req.method==='HEAD'?undefined:html);
       } else if (pathname==='/api/sales/products' && req.method==='GET') {
         send(res,200,{products:[...(await allowedProducts(req)).values()]});
@@ -217,7 +227,7 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
         await readJson(req);
         const sale=await change(records=>{
           const record=records.find(s=>s.id===approval[1]);
-          if (!record) fail(404,'Venda não encontrada.');
+          if (!record || record.kind==='quote') fail(404,'Venda não encontrada.');
           if (record.status==='pending') {
             record.status='approved';
             record.approvedAt=new Date().toISOString();

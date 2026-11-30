@@ -6114,4 +6114,40 @@ html body .emc-switch[hidden] { display: none !important; }
   document.dispatchEvent(new Event('emc-selection-ready'));
 })();
 </script>
-</body></html>
+<style>
+.emc-presentation-controls > button[data-model-action]{background:#b5f32a!important;color:#14242c!important}
+.emc-presentation-controls > button[data-model-action="orcamento"]{background:#dce7ed!important}
+</style>
+<script>
+(() => {
+  const get=id=>document.getElementById(id);
+  function attach(presentation,modelId) {
+    const bar=get(presentation)?.querySelector('.emc-presentation-controls');
+    if (!bar) return;
+    for (const [mode,label] of [['venda','Gerar venda'],['orcamento','Gerar orçamento']]) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.dataset.modelAction=mode;
+      button.textContent=label;
+      button.onclick=()=>{
+        const id=modelId();
+        if (id) location.assign('/vendas?'+new URLSearchParams({modo:mode,modelo:id}));
+      };
+      bar.append(button);
+    }
+  }
+  attach('apresentacao',()=> 'play-1');
+  for (let number=2;number<=25;number++) attach('m'+number+'cover',()=> 'play-'+number);
+  attach('mcama2mcover',()=> 'cama-2m');
+  attach('babyPresentation',()=> 'diversos-playground-baby');
+  attach('extDetail',()=>{
+    const number=get('extDetail').dataset.ext;
+    return /^\d+$/.test(number||'')?'ext-'+number:null;
+  });
+  attach('loteModal',()=>{
+    const model=get('loteOpen3D').dataset.model;
+    const match=/^(tramp|play)(\d+)$/.exec(model||'');
+    return match?match[1]+'-'+match[2]:null;
+  });
+})();
+</script></body></html>

@@ -25,14 +25,20 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
 .lines{list-style:none;padding:0;margin:0}.lines li,.sale{padding:.7rem 0;border-bottom:1px solid #506a78}
 .sale p{margin:.4rem 0;overflow-wrap:anywhere}
 .badge{border-radius:1rem;background:#fce29b;color:#322613;padding:.25rem .65rem;font-weight:650}
-.badge.approved{background:#c7edbe;color:#14392c}
+.badge.approved{background:#c7edbe;color:#14392c}.badge.quote{background:#d8ebff;color:#19344e}
+.mode-links{display:flex;flex-wrap:wrap;gap:.65rem;margin:.75rem 0}
+.mode-links [aria-current]{font-weight:700;text-decoration:none}
 [role="status"]{min-height:1.25rem}
 </style>
 </head>
 <body>
 <main>
 <nav aria-label="Navegação"><a href="/emc">← Catálogo EMC</a><a href="/conta">Minha conta</a></nav>
-<h1>Vendas EMC</h1>
+<h1 id="salesTitle">Vendas EMC</h1>
+<nav class="mode-links" aria-label="Tipo de documento">
+  <a id="saleMode" href="/vendas">Vendas</a>
+  <a id="quoteMode" href="/vendas?modo=orcamento">Orçamentos</a>
+</nav>
 <section aria-labelledby="newSaleTitle">
   <h2 id="newSaleTitle">Nova venda</h2>
   <form id="saleForm">
@@ -83,6 +89,15 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
 <script>
 (() => {
   const get = id => document.getElementById(id);
+  const params=new URLSearchParams(location.search);
+  const quoteMode=params.get('modo')==='orcamento';
+  const selectedModel=params.get('modelo');
+  get(quoteMode?'quoteMode':'saleMode').setAttribute('aria-current','page');
+  if (quoteMode) {
+    get('salesTitle').textContent='Orçamentos EMC';
+    get('newSaleTitle').textContent='Novo orçamento';
+    get('send').textContent='Gerar orçamento';
+  }
   const money = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
   const date = value => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(value));
   const products = new Map(), lines = new Map();
@@ -232,12 +247,16 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     try {
       requestId??=crypto.randomUUID();
       const attachments=await uploadAttachments(requestId,chosenAttachments());
-      formStatus.textContent='Enviando venda…';
-      const record=await api('/api/sales',{requestId,customer:get('customer').value,
+      formStatus.textContent=quoteMode?'Gerando orçamento…':'Enviando venda…';
+      const record=await api('/api/sales',{requestId,kind:quoteMode?'quote':'sale',customer:get('customer').value,
         cpf:get('clientCpf').value,email:get('clientEmail').value,installationAddress:get('installationAddress').value,
         attachments,items:[...lines].map(([productId,quantity])=>({productId,quantity}))});
       requestId=undefined;lines.clear();get('saleForm').reset();
       renderProductOptions();
+      if (quoteMode) {
+        location.assign('/vendas/orcamento/'+record.id);
+        return;
+      }
       formStatus.textContent='Venda #'+record.number+' enviada para aprovação.';
       await loadHistory();
     } catch (error) {formStatus.textContent=error.message;}
@@ -246,9 +265,9 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
 
   function saleCard(sale,admin) {
     const card=node('article','','sale'), head=node('div','','sale-head');
-    const approved=sale.status==='approved';
+    const approved=sale.status==='approved', quote=sale.kind==='quote';
     head.append(node('strong','#'+sale.number+' · '+sale.customer),
-      node('span',approved?'Aprovada':'Pendente','badge'+(approved?' approved':'')));
+      node('span',quote?'Orçamento':approved?'Aprovada':'Pendente','badge'+(quote?' quote':approved?' approved':'')));
     card.append(head,node('p',(admin?'Vendedor: '+sale.sellerName+' · ':'')+'Enviada em '+date(sale.createdAt)));
     const items=node('ul');
     for (const item of sale.items) items.append(node('li',item.quantity+' × '+item.name+' · '+money(item.totalCents)));
@@ -266,7 +285,11 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
       }
       card.append(links);
     }
-    if (sale.approvedAt) card.append(node('p','Aprovada em '+date(sale.approvedAt)));
+    if (quote) {
+      const link=node('a','Abrir orçamento');
+      link.href='/vendas/orcamento/'+sale.id;
+      const row=node('p');row.append(link);card.append(row);
+    } else if (sale.approvedAt) card.append(node('p','Aprovada em '+date(sale.approvedAt)));
     else if (admin) {
       const row=node('div','','actions'), button=node('button','Aprovar venda');
       button.type='button';
@@ -288,9 +311,10 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
       const {role,sales}=await api('/api/sales');
       if (current!==version) return;
       const admin=role==='admin';
-      get('historyTitle').textContent=admin?'Vendas e aprovações':'Minhas vendas';
-      get('history').replaceChildren(...sales.map(sale=>saleCard(sale,admin)));
-      historyStatus.textContent=sales.length?'':'Nenhuma venda registrada.';
+      const records=sales.filter(sale=>(sale.kind==='quote')===quoteMode);
+      get('historyTitle').textContent=quoteMode?(admin?'Orçamentos':'Meus orçamentos'):(admin?'Vendas e aprovações':'Minhas vendas');
+      get('history').replaceChildren(...records.map(sale=>saleCard(sale,admin)));
+      historyStatus.textContent=records.length?'':quoteMode?'Nenhum orçamento registrado.':'Nenhuma venda registrada.';
     } catch (error) {if (current===version) historyStatus.textContent=error.message;}
   }
 
@@ -305,6 +329,12 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   get('product').onchange=syncAddButton;
   api('/api/sales/products').then(({products:entries})=>{
     for (const product of entries) products.set(product.id,product);
+    if (selectedModel) {
+      if (products.has(selectedModel)) {
+        lines.set(selectedModel,1);
+        get('productCatalog').value=categoryOf(selectedModel);
+      } else formStatus.textContent='O modelo escolhido não está disponível para esta conta.';
+    }
     renderProductOptions();showLines();
   }).catch(error=>{formStatus.textContent=error.message;});
   loadHistory();
