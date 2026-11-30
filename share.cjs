@@ -293,4 +293,4 @@ function createShareHandler({root,password,authorized}) {
   };
 }
 
-module.exports = {createShareHandler};
+module.exports = {createShareHandler,modelSource,readModel};

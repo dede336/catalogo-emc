@@ -8,8 +8,6 @@ const {promisify} = require('node:util');
 const deriveKey = promisify(crypto.scrypt);
 
 const route = '/space-jump/checklist';
-const cookieName = 'space_session';
-const sessionSeconds = 24 * 60 * 60;
 const noStore = {'Cache-Control': 'no-store'};
 const digest = value => crypto.createHash('sha256').update(value).digest();
 
@@ -26,8 +24,8 @@ function readPassword() {
   }
 }
 
-function createSpaceChecklistHandler() {
-  let sealed, checklist, passwordHash, sessionKey;
+function createSpaceChecklistHandler({accountRole=()=>null}={}) {
+  let sealed, checklist, passwordHash;
   let unlocking = false;
   try {
     sealed = fs.readFileSync(path.join(__dirname, 'private', 'space-checklist.html.gz.enc'));
@@ -43,7 +41,6 @@ function createSpaceChecklistHandler() {
       decoder.setAuthTag(sealed.subarray(28, 44));
       const data = Buffer.concat([decoder.update(sealed.subarray(44)), decoder.final()]);
       passwordHash = digest(password);
-      sessionKey = crypto.createHmac('sha256', key).update('space-checklist-session-v1').digest();
       checklist = data;
     } finally {
       key.fill(0);
@@ -72,15 +69,6 @@ function createSpaceChecklistHandler() {
     }
   }
 
-  const sign = token => crypto.createHmac('sha256', sessionKey).update(token).digest();
-  function signedIn(req) {
-    const token = (req.headers.cookie || '').split(';').map(item => item.trim())
-      .find(item => item.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
-    const parsed = token?.match(/^(\d{13}\.[a-f\d]{48})\.([a-f\d]{64})$/);
-    return Boolean(sessionKey && parsed && Number(parsed[1].split('.')[0]) > Date.now() &&
-      crypto.timingSafeEqual(sign(parsed[1]), Buffer.from(parsed[2], 'hex')));
-  }
-
   function form(res, status, method) {
     const warning = status === 401 ? 'Senha incorreta.' : status === 429 ? 'Aguarde um instante e tente novamente.' : '';
     const error = warning ? '<p class="space-auth-error" role="alert">' + warning + '</p>' : '';
@@ -99,7 +87,7 @@ function createSpaceChecklistHandler() {
   <main class="space-main">
     <form class="space-card space-auth" action="${route}" method="post">
       <img class="space-logo" src="/assets/space-power-jump-logo.png" width="351" height="169" alt="Space Power Jump">
-      <p>Digite a senha para acessar o checklist de estoque.</p>
+      <p>Use a senha da equipe para inicializar o checklist de estoque.</p>
       <div class="space-password-field">
         <input type="password" id="space-password" name="password" autocomplete="current-password" aria-label="Senha" placeholder="Senha" required>
         <button type="button" id="space-show-password" aria-controls="space-password" hidden>Mostrar senha</button>
@@ -124,6 +112,16 @@ function createSpaceChecklistHandler() {
 
   return async (req, res, pathname) => {
     if (pathname !== route) return false;
+    const role = accountRole(req);
+    if (!role && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(303, {...noStore, Location:'/conta'}).end();
+      return true;
+    }
+    if (role !== 'admin' && (role !== 'space' || req.method === 'POST')) {
+      res.writeHead(403, {...noStore, 'Content-Type': 'text/plain; charset=utf-8'});
+      res.end(req.method === 'HEAD' ? undefined : 'Esta conta não tem acesso ao checklist da Space.');
+      return true;
+    }
     if (!sealed) {
       res.writeHead(503, {...noStore, 'Content-Type': 'text/plain; charset=utf-8'});
       res.end('O acesso ao checklist ainda não está disponível.');
@@ -172,16 +170,12 @@ function createSpaceChecklistHandler() {
         form(res, 401, req.method);
         return true;
       }
-      const token = (Date.now() + sessionSeconds * 1000) + '.' + crypto.randomBytes(24).toString('hex');
-      const signature = sign(token).toString('hex');
-      const secure = req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
-      res.writeHead(303, {
-        ...noStore,
-        Location: route,
-        'Set-Cookie': `${cookieName}=${token}.${signature}; Path=/space-jump; HttpOnly; SameSite=Lax; Max-Age=${sessionSeconds}${secure ? '; Secure' : ''}`
-      }).end();
+      res.writeHead(303, {...noStore, Location:route}).end();
     } else if (req.method === 'GET' || req.method === 'HEAD') {
-      if (!signedIn(req)) {
+      if (role==='space' && !checklist) {
+        res.writeHead(503, {...noStore, 'Content-Type': 'text/plain; charset=utf-8'});
+        res.end(req.method === 'HEAD' ? undefined : 'O administrador precisa inicializar o checklist da Space.');
+      } else if (!checklist) {
         form(res, 200, req.method);
       } else {
         res.writeHead(200, {

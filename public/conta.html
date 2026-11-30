@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conta | EMC e Space</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#f2f6fa;background:#102331;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,37rem);margin:2rem auto}
+.card{background:#263c49;border-radius:1rem;padding:clamp(1rem,5vw,2rem)}h1{margin-top:.65rem}
+img{width:11rem;max-width:70%;height:auto}form,label{display:grid;gap:.45rem}form{gap:.9rem}
+input,select,button,a.button{font:inherit;border-radius:.5rem;padding:.65rem .8rem;min-height:44px}
+input,select{width:100%;border:1px solid #8093a0;background:#152833;color:#fff}
+button,a.button{background:#b5f32a;color:#152131;border:0;font-weight:650;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.6;cursor:wait}button.secondary,a.secondary{background:#dce7ed}
+.actions{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center;margin-top:1rem}.field{display:flex;gap:.35rem}
+a{color:#eef9fe}#status{min-height:1.5rem}.row{border-top:1px solid #728999;padding:1rem 0}
+.row p{margin:.35rem 0;overflow-wrap:anywhere}.row label{margin:.55rem 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<a href="/">← Início do site</a>
+<section class="card">
+<img src="/assets/f1ac55cd8529aafd7b72d878.png" alt="EMC Playgrounds">
+<h1 id="heading">Entrar</h1>
+<p id="status" role="status" aria-live="polite"></p>
+<form id="accountForm">
+  <label><span id="identifierLabel">Usuário ou e-mail</span><input id="identifier" autocomplete="username" autocapitalize="none" maxlength="254" required></label>
+  <label id="newEmail" hidden>E-mail<input id="email" type="email" autocomplete="email" maxlength="254"></label>
+  <label id="newName" hidden>Nome completo<input id="fullName" maxlength="150" autocomplete="name"></label>
+  <label id="newRegistration" hidden>Número de registro<input id="registration" maxlength="40"></label>
+  <label id="newCpf" hidden>CPF<input id="cpf" maxlength="18" inputmode="numeric"></label>
+  <label id="newCargo" hidden>Cargo<input id="cargo" autocomplete="organization-title" maxlength="80" placeholder="Ex.: vendedor, gerente"></label>
+  <label>Senha<span class="field"><input id="password" type="password" autocomplete="current-password" maxlength="512" required><button class="secondary" id="showPassword" type="button">Mostrar</button></span></label>
+  <label id="activation" hidden>Código de ativação<input id="code" autocomplete="one-time-code" maxlength="24" autocapitalize="characters"></label>
+  <button id="submit" type="submit">Entrar</button>
+  <button id="switchMode" class="secondary" type="button">Criar conta</button>
+</form>
+<div id="sessionActions" class="actions" hidden>
+  <a id="emcLink" class="button" href="/emc">Catálogo EMC</a>
+  <a id="spaceLink" class="button" href="/space-jump/checklist">Checklist Space</a>
+  <button id="logout" class="secondary" type="button">Sair</button>
+</div>
+<section id="administration" hidden>
+  <h2>Contas e liberações</h2>
+  <button id="refresh" type="button" class="secondary">Atualizar lista</button>
+  <div id="accounts"></div>
+</section>
+</section>
+</main>
+<script>
+(() => {
+  const get = id => document.getElementById(id);
+  const form = get('accountForm'), field = get('password'), status = get('status');
+  const identifier = get('identifier'), code = get('code');
+  let signup = false;
+
+  async function api(path, data) {
+    const options = {cache:'no-store',credentials:'same-origin'};
+    if (data !== undefined) Object.assign(options,{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+    });
+    const response = await fetch(path,options);
+    return {response,data:await response.json()};
+  }
+
+  function mode(register) {
+    signup = register;
+    get('heading').textContent = register ? 'Criar conta' : 'Entrar';
+    get('identifierLabel').textContent = register ? 'Usuário' : 'Usuário ou e-mail';
+    get('submit').textContent = register ? 'Criar conta' : 'Entrar';
+    get('switchMode').textContent = register ? 'Já tenho conta' : 'Criar conta';
+    get('newEmail').hidden = get('newCargo').hidden = !register;
+    get('email').required = get('cargo').required = register;
+    for (const [label, field] of [['newName','fullName'],['newRegistration','registration'],['newCpf','cpf']]) {
+      get(label).hidden = !register;
+      get(field).required = register;
+    }
+    identifier.maxLength = register ? 40 : 254;
+    field.autocomplete = register ? 'new-password' : 'current-password';
+    field.minLength = register ? 15 : 0;
+    get('activation').hidden = true;
+    code.required = false;
+    code.value = '';
+    field.value = '';
+    status.textContent = '';
+  }
+
+  get('switchMode').onclick = () => {mode(!signup); identifier.focus();};
+  get('showPassword').onclick = () => {
+    const reveal = field.type==='password';
+    field.type = reveal?'text':'password';
+    get('showPassword').textContent = reveal?'Ocultar':'Mostrar';
+  };
+
+  const paths = {emc:'/emc',space:'/space-jump/checklist'};
+  function showSession(role) {
+    get('heading').textContent = role==='admin'?'Administração':'Minha conta';
+    form.hidden = true;
+    get('sessionActions').hidden = false;
+    get('emcLink').hidden = role==='space';
+    get('spaceLink').hidden = role==='emc';
+    get('administration').hidden = role!=='admin';
+    if (role==='admin') refresh();
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const submit = get('submit');
+    submit.disabled = true;
+    status.textContent = signup?'Criando conta…':'Entrando…';
+    try {
+      const reply = await (signup
+        ? api('/api/register',{username:identifier.value,email:get('email').value,cargo:get('cargo').value,fullName:get('fullName').value,registration:get('registration').value,cpf:get('cpf').value,password:field.value})
+        : api('/api/login',{identifier:identifier.value,password:field.value,code:code.value}));
+      if (!reply.response.ok) {
+        status.textContent = reply.data.message || 'Não foi possível entrar.';
+        if (reply.data.code==='ACTIVATION_REQUIRED') {
+          get('activation').hidden = false;
+          code.required = true;
+          code.focus();
+        }
+      } else if (signup) {
+        get('cpf').value = '';
+        mode(false);
+        status.textContent = reply.data.message;
+        identifier.focus();
+      } else {
+        field.value = '';
+        status.textContent = '';
+        if (paths[reply.data.role]) location.replace(paths[reply.data.role]);
+        else showSession(reply.data.role);
+      }
+    } catch {
+      status.textContent = 'Não foi possível conectar. Tente novamente.';
+    } finally {
+      submit.disabled = false;
+    }
+  };
+
+  async function refresh() {
+    const rows = get('accounts');
+    try {
+      const {response,data} = await api('/api/admin/accounts');
+      if (!response.ok) throw Error(data.message);
+      rows.replaceChildren();
+      if (!data.accounts.length) rows.textContent = 'Nenhuma conta cadastrada.';
+      for (const account of data.accounts) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const name = document.createElement('strong');
+        name.textContent = account.fullName || account.username;
+        const details = document.createElement('p');
+        details.textContent = account.username+' · '+account.email+' · '+account.cargo;
+        const registration = document.createElement('p');
+        registration.textContent = [account.registration && 'Registro '+account.registration,
+          account.cpfEnding && 'CPF ***.***.***-'+account.cpfEnding].filter(Boolean).join(' · ');
+        const state = document.createElement('p');
+        const brand = value => value==='emc'?'EMC':value==='space'?'Space Power Jump':'';
+        state.textContent = account.active?'Ativa · '+brand(account.affiliation):account.hasCode?'Código gerado · '+brand(account.affiliation):'Pendente';
+        row.append(name,details,registration,state);
+        if (!account.active) {
+          const label = document.createElement('label');
+          label.textContent = 'Vínculo';
+          const affiliation = document.createElement('select');
+          affiliation.append(new Option('Selecione',''),new Option('EMC','emc'),new Option('Space Power Jump','space'));
+          affiliation.value = account.affiliation || '';
+          label.append(affiliation);
+          const generate = document.createElement('button');
+          generate.textContent = 'Gerar código';
+          const output = document.createElement('input');
+          output.readOnly = true;
+          output.hidden = true;
+          output.setAttribute('aria-label','Código de ativação');
+          const copy = document.createElement('button');
+          copy.textContent = 'Copiar código';
+          copy.className = 'secondary';
+          copy.hidden = true;
+          copy.onclick = async () => {
+            try {await navigator.clipboard.writeText(output.value);status.textContent='Código copiado.';}
+            catch {output.focus();output.select();}
+          };
+          generate.onclick = async () => {
+            if (!affiliation.value) {affiliation.focus();return;}
+            generate.disabled = true;
+            try {
+              const reply = await api('/api/admin/accounts/'+account.id+'/code',{affiliation:affiliation.value});
+              if (!reply.response.ok) throw Error(reply.data.message);
+              output.value = reply.data.code;
+              output.hidden = copy.hidden = false;
+              state.textContent = 'Código gerado · '+brand(affiliation.value);
+              status.textContent = 'Código válido por 48 horas. Envie à pessoa cadastrada.';
+            } catch (error) {status.textContent = error.message;}
+            finally {generate.disabled = false;}
+          };
+          row.append(label,generate,output,copy);
+        }
+        rows.append(row);
+      }
+    } catch (error) {status.textContent = error.message;}
+  }
+
+  get('refresh').onclick = refresh;
+  get('logout').onclick = async () => {
+    try {
+      const {response} = await api('/api/logout',{});
+      if (!response.ok) throw Error();
+      location.replace('/conta');
+    } catch {status.textContent = 'Não foi possível sair. Tente novamente.';}
+  };
+  api('/api/session').then(({response,data})=>{if(response.ok)showSession(data.role);}).catch(()=>{});
+})();
+</script></body></html>
