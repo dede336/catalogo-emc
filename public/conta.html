@@ -8,7 +8,9 @@
 :root{font:16px system-ui,sans-serif;color:#f2f6fa;background:#102331;color-scheme:dark}
 *{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,37rem);margin:2rem auto}
 .card{background:#263c49;border-radius:1rem;padding:clamp(1rem,5vw,2rem)}h1{margin-top:.65rem}
-img{width:11rem;max-width:70%;height:auto}form,label{display:grid;gap:.45rem}form{gap:.9rem}
+.account-brands{display:flex;flex-wrap:wrap;align-items:center;gap:.8rem 1.2rem}
+.account-brands img{width:min(9rem,100%);height:3.5rem;object-fit:contain}
+form,label{display:grid;gap:.45rem}form{gap:.9rem}
 input,select,button,a.button{font:inherit;border-radius:.5rem;padding:.65rem .8rem;min-height:44px}
 input,select{width:100%;border:1px solid #8093a0;background:#152833;color:#fff}
 button,a.button{background:#b5f32a;color:#152131;border:0;font-weight:650;cursor:pointer;text-decoration:none}
@@ -16,13 +18,17 @@ button:disabled{opacity:.6;cursor:wait}button.secondary,a.secondary{background:#
 .actions{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center;margin-top:1rem}.field{display:flex;gap:.35rem}
 a{color:#eef9fe}#status{min-height:1.5rem}.row{border-top:1px solid #728999;padding:1rem 0}
 .row p{margin:.35rem 0;overflow-wrap:anywhere}.row label{margin:.55rem 0}
+a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#152833;color:#fff;border:1px solid #8093a0}
+.account-area img{width:4rem;height:1.9rem;object-fit:contain}
 [hidden]{display:none!important}
 </style>
 </head>
 <body><main>
-<a href="/">← Início do site</a>
 <section class="card">
-<img src="/assets/f1ac55cd8529aafd7b72d878.png" alt="EMC Playgrounds">
+<div id="accountBrands" class="account-brands">
+  <img src="/assets/f1ac55cd8529aafd7b72d878.png" alt="EMC Playgrounds" width="160" height="60">
+  <img src="/assets/space-power-jump-logo.png" alt="Space Power Jump" width="160" height="60">
+</div>
 <h1 id="heading">Entrar</h1>
 <p id="status" role="status" aria-live="polite"></p>
 <form id="accountForm">
@@ -38,8 +44,8 @@ a{color:#eef9fe}#status{min-height:1.5rem}.row{border-top:1px solid #728999;padd
   <button id="switchMode" class="secondary" type="button">Criar conta</button>
 </form>
 <div id="sessionActions" class="actions" hidden>
-  <a id="emcLink" class="button" href="/emc">Catálogo EMC</a>
-  <a id="spaceLink" class="button" href="/space-jump/checklist">Checklist Space</a>
+  <a id="emcLink" class="button account-area" href="/emc"><img src="/assets/f1ac55cd8529aafd7b72d878.png" alt="">Catálogo EMC</a>
+  <a id="spaceLink" class="button account-area" href="/space-jump/checklist"><img src="/assets/space-power-jump-logo.png" alt="">Checklist Space</a>
   <button id="logout" class="secondary" type="button">Sair</button>
 </div>
 <section id="administration" hidden>
@@ -98,6 +104,7 @@ a{color:#eef9fe}#status{min-height:1.5rem}.row{border-top:1px solid #728999;padd
   function showSession(role) {
     get('heading').textContent = role==='admin'?'Administração':'Minha conta';
     form.hidden = true;
+    get('accountBrands').hidden = true;
     get('sessionActions').hidden = false;
     get('emcLink').hidden = role==='space';
     get('spaceLink').hidden = role==='emc';
