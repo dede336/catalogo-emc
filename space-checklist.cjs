@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {promisify} = require('node:util');
+const {gunzipSync, gzipSync} = require('node:zlib');
 const deriveKey = promisify(crypto.scrypt);
 
 const route = '/space-jump/checklist';
@@ -24,6 +25,17 @@ function readPassword() {
   }
 }
 
+function addAccountNavigation(data) {
+  const html = gunzipSync(data).toString('utf8');
+  const nav = '<nav class="emc-checklist-account" aria-label="Conta" style="display:flex;justify-content:flex-end;padding:.65rem 1rem">' +
+    '<a href="/conta" style="display:inline-block;padding:.6rem .85rem;border-radius:.5rem;background:#263c49;color:#fff;font:600 1rem system-ui,sans-serif;text-decoration:none">Minha conta</a></nav>';
+  const body = /<body\b(?:[^<>"']|"[^"]*"|'[^']*')*>/i;
+  const withNavigation = body.test(html)
+    ? html.replace(body, tag=>tag+nav)
+    : html.replace(/<\/head>/i, tag=>tag+nav);
+  return gzipSync(withNavigation);
+}
+
 function createSpaceChecklistHandler({accountRole=()=>null}={}) {
   let sealed, checklist, passwordHash;
   let unlocking = false;
@@ -40,8 +52,8 @@ function createSpaceChecklistHandler({accountRole=()=>null}={}) {
       const decoder = crypto.createDecipheriv('aes-256-gcm', key, sealed.subarray(16, 28));
       decoder.setAuthTag(sealed.subarray(28, 44));
       const data = Buffer.concat([decoder.update(sealed.subarray(44)), decoder.final()]);
+      checklist = addAccountNavigation(data);
       passwordHash = digest(password);
-      checklist = data;
     } finally {
       key.fill(0);
     }
@@ -83,7 +95,7 @@ function createSpaceChecklistHandler({accountRole=()=>null}={}) {
   <link rel="stylesheet" href="/entradas.css?v=space-2">
 </head>
 <body class="space-page">
-  <header class="space-header"><a href="/space-jump">← Voltar ao Space Power Jump</a></header>
+  <header class="space-header"><a href="/conta">Minha conta</a></header>
   <main class="space-main">
     <form class="space-card space-auth" action="${route}" method="post">
       <img class="space-logo" src="/assets/space-power-jump-logo.png" width="351" height="169" alt="Space Power Jump">
