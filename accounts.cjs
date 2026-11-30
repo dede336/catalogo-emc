@@ -92,22 +92,23 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
   async function load() {
     try {
       const data = JSON.parse(await fs.promises.readFile(file,'utf8'));
-      if (!Array.isArray(data)) throw Error('Formato de contas inválido');
+      if (Array.isArray(data)) return {accounts:data,invites:[]};
+      if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.invites)) throw Error('Formato de contas inválido');
       return data;
     } catch (error) {
-      if (error.code === 'ENOENT') return [];
+      if (error.code === 'ENOENT') return {accounts:[],invites:[]};
       throw error;
     }
   }
 
   function change(update) {
     const work = queue.then(async () => {
-      const accounts = await load();
-      const result = await update(accounts);
+      const state = await load();
+      const result = await update(state.accounts,state.invites);
       await fs.promises.mkdir(directory,{recursive:true,mode:0o700});
       const temporary = file+'.'+random(8)+'.tmp';
       try {
-        await fs.promises.writeFile(temporary,JSON.stringify(accounts),{flag:'wx',mode:0o600});
+        await fs.promises.writeFile(temporary,JSON.stringify(state),{flag:'wx',mode:0o600});
         await fs.promises.rename(temporary,file);
       } finally {
         await fs.promises.rm(temporary,{force:true}).catch(()=>{});
@@ -171,15 +172,27 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
     if (!emailPattern.test(email) || email.length > 254 || email === configuredEmail) throw httpError(400,'Informe um e-mail válido para a conta.');
     if (cargo.length < 2 || cargo.length > 80) throw httpError(400,'Informe o cargo com 2 a 80 caracteres.');
     if (typeof secret !== 'string' || [...secret].length < 15 || [...secret].length > 128) throw httpError(400,'Use uma senha com 15 a 128 caracteres.');
+    const code = normalize(body.code).replace(/[\s-]/g,'');
+    if (!/^[a-f0-9]{16}$/.test(code)) throw httpError(400,'Informe o código de cadastro enviado pelo administrador.');
     throttle('signup:'+req.socket.remoteAddress,25);
+    const codeHash = digest(code).toString('hex');
+    const validInvite = invite => invite.hash===codeHash && invite.until>Date.now();
+    const invalidInvite = () => httpError(403,'Código inválido, expirado ou já utilizado.');
+    if (!(await load()).invites.some(validInvite)) throw invalidInvite();
     const salt = random(16);
     const hash = (await derive(secret,salt)).toString('hex');
-    await change(async accounts => {
+    const account = await change(async (accounts,invites) => {
+      const index = invites.findIndex(validInvite);
+      if (index===-1) throw invalidInvite();
       if (accounts.some(a=>a.username===username || a.email===email)) throw httpError(409,'Usuário ou e-mail já cadastrado.');
       const encryptedCpf = await sealCpf(cpf);
-      accounts.push({id:random(16),username,email,cargo,fullName,registration,encryptedCpf,cpfEnding:cpf.slice(-2),salt,hash,active:false});
+      const {affiliation} = invites[index];
+      const record = {id:random(16),username,email,cargo,fullName,registration,encryptedCpf,cpfEnding:cpf.slice(-2),salt,hash,affiliation,active:true};
+      accounts.push(record);
+      invites.splice(index,1);
+      return record;
     });
-    json(res,201,{ok:true,message:'Conta criada. Aguarde o código de ativação do administrador.'});
+    return startSession(req,res,account.affiliation,account.id);
   }
 
   async function login(req,res,body) {
@@ -193,7 +206,7 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
       attempts.delete('login:admin');
       return startSession(req,res,'admin','admin');
     }
-    const account = (await load()).find(a=>a.username===identifier || a.email===identifier);
+    const account = (await load()).accounts.find(a=>a.username===identifier || a.email===identifier);
     const hash = await derive(secret,account?.salt || dummySalt);
     if (!account || !same(Buffer.from(account.hash,'hex'),hash)) throw httpError(401,'Usuário, e-mail ou senha inválidos.');
     let role = account.affiliation;
@@ -217,7 +230,8 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
 
   async function handle(req,res,pathname) {
     const codeRoute = pathname.match(/^\/api\/admin\/accounts\/([a-f0-9]{32})\/code$/);
-    const isAdminRoute = pathname==='/api/admin/accounts' || Boolean(codeRoute);
+    const newInvite = pathname==='/api/admin/invites';
+    const isAdminRoute = pathname==='/api/admin/accounts' || newInvite || Boolean(codeRoute);
     if (!isAdminRoute && !['/api/session','/api/login','/api/register','/api/logout'].includes(pathname)) return false;
     try {
       if (isAdminRoute && session(req)?.role!=='admin') throw httpError(403,'Acesso de administrador necessário.');
@@ -225,7 +239,7 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
         const current = session(req);
         json(res,current?200:401,current?{ok:true,role:current.role}:{ok:false});
       } else if (pathname==='/api/admin/accounts' && req.method==='GET') {
-        json(res,200,{accounts:(await load()).map(({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,activation})=>
+        json(res,200,{accounts:(await load()).accounts.map(({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,activation})=>
           ({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,hasCode:Boolean(activation && activation.until>Date.now())}))});
       } else if (req.method==='POST' && pathname!=='/api/session' && pathname!=='/api/admin/accounts') {
         const origin = req.headers.origin;
@@ -235,14 +249,20 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
         if (pathname==='/api/register') await register(req,res,body);
         else if (pathname==='/api/login') await login(req,res,body);
         else if (pathname==='/api/logout') json(res,200,{ok:true},{'Set-Cookie':cookie(req,'',0)});
-        else if (codeRoute) {
+        else if (newInvite || codeRoute) {
           if (!['emc','space'].includes(body.affiliation)) throw httpError(400,'Escolha EMC ou Space.');
           const code = random(8);
-          await change(accounts=>{
+          const activation = {hash:digest(code).toString('hex'),until:Date.now()+codeLifetime};
+          await change((accounts,invites)=>{
+            if (newInvite) {
+              const live = invites.filter(invite=>invite.until>Date.now());
+              invites.splice(0,invites.length,...live,{...activation,affiliation:body.affiliation});
+              return;
+            }
             const target = accounts.find(a=>a.id===codeRoute[1]);
             if (!target || target.active) throw httpError(409,'A conta não está pendente.');
             target.affiliation = body.affiliation;
-            target.activation = {hash:digest(code).toString('hex'),until:Date.now()+codeLifetime};
+            target.activation = activation;
           });
           json(res,200,{code:code.toUpperCase().match(/.{4}/g).join('-')});
         }
