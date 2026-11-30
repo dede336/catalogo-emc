@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {promisify} = require('node:util');
+const diversos = require('./diversos.cjs');
 
 const scrypt = promisify(crypto.scrypt);
 const ttl = 86_400_000;
@@ -99,6 +100,15 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
       if (error.code === 'ENOENT') return {accounts:[],invites:[]};
       throw error;
     }
+  }
+
+  async function diversosAccess(req) {
+    const current = session(req);
+    if (current?.role === 'admin') return {admin:true, products:diversos.list.map(({id})=>id)};
+    if (current?.role !== 'emc') return {admin:false, products:[]};
+    const {accounts} = await load();
+    const account = accounts.find(a=>a.id===current.id && a.active && a.affiliation==='emc');
+    return {admin:false, products:(account?.diversos || []).filter(id=>diversos.products.has(id))};
   }
 
   function change(update) {
@@ -230,17 +240,25 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
 
   async function handle(req,res,pathname) {
     const codeRoute = pathname.match(/^\/api\/admin\/accounts\/([a-f0-9]{32})\/code$/);
+    const permissionRoute = pathname.match(/^\/api\/admin\/accounts\/([a-f0-9]{32})\/diversos$/);
     const newInvite = pathname==='/api/admin/invites';
-    const isAdminRoute = pathname==='/api/admin/accounts' || newInvite || Boolean(codeRoute);
-    if (!isAdminRoute && !['/api/session','/api/login','/api/register','/api/logout'].includes(pathname)) return false;
+    const isAdminRoute = pathname==='/api/admin/accounts' || newInvite || Boolean(codeRoute || permissionRoute);
+    if (!isAdminRoute && !['/api/session','/api/login','/api/register','/api/logout','/api/diversos'].includes(pathname)) return false;
     try {
       if (isAdminRoute && session(req)?.role!=='admin') throw httpError(403,'Acesso de administrador necessário.');
-      if (pathname==='/api/session' && req.method==='GET') {
+      if (pathname==='/api/diversos') {
+        if (req.method!=='GET') throw httpError(405,'Método não aceito.');
+        if (!session(req)) throw httpError(401,'Entre no catálogo.');
+        json(res,200,await diversosAccess(req));
+      } else if (pathname==='/api/session' && req.method==='GET') {
         const current = session(req);
         json(res,current?200:401,current?{ok:true,role:current.role}:{ok:false});
       } else if (pathname==='/api/admin/accounts' && req.method==='GET') {
-        json(res,200,{accounts:(await load()).accounts.map(({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,activation})=>
-          ({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,hasCode:Boolean(activation && activation.until>Date.now())}))});
+        const {accounts} = await load();
+        json(res,200,{diversosProducts:diversos.list, accounts:accounts.map(
+          ({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,activation,diversos = []})=>
+            ({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,diversos,hasCode:Boolean(activation && activation.until>Date.now())}))
+        });
       } else if (req.method==='POST' && pathname!=='/api/session' && pathname!=='/api/admin/accounts') {
         const origin = req.headers.origin;
         if (origin && new URL(origin).host!==req.headers.host) throw httpError(403,'Origem inválida.');
@@ -249,6 +267,19 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
         if (pathname==='/api/register') await register(req,res,body);
         else if (pathname==='/api/login') await login(req,res,body);
         else if (pathname==='/api/logout') json(res,200,{ok:true},{'Set-Cookie':cookie(req,'',0)});
+        else if (permissionRoute) {
+          const selected = body.products;
+          if (!Array.isArray(selected) || selected.length>diversos.products.size ||
+              new Set(selected).size!==selected.length || selected.some(id=>!diversos.products.has(id))) {
+            throw httpError(400,'Confira a seleção de brinquedos.');
+          }
+          await change(accounts=>{
+            const target = accounts.find(a=>a.id===permissionRoute[1] && a.active && a.affiliation==='emc');
+            if (!target) throw httpError(404,'Conta EMC ativa não encontrada.');
+            target.diversos = selected;
+          });
+          json(res,200,{ok:true});
+        }
         else if (newInvite || codeRoute) {
           if (!['emc','space'].includes(body.affiliation)) throw httpError(400,'Escolha EMC ou Space.');
           const code = random(8);
@@ -273,7 +304,7 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
     }
     return true;
   }
-  return {session,handle};
+  return {session,handle,diversosAccess};
 }
 
 module.exports = {createCatalogAccounts};

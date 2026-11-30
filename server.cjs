@@ -4,6 +4,7 @@ const {pipeline}=require('node:stream');
 const {createGzip}=require('node:zlib');
 const {createShareHandler,modelSource,readModel}=require('./share.cjs');
 const {createCatalogAccounts}=require('./accounts.cjs');
+const {productForAsset,productForModel}=require('./diversos.cjs');
 const {createSpaceChecklistHandler}=require('./space-checklist.cjs');
 const root=path.join(__dirname,'public');
 const password=process.env.CATALOG_PASSWORD;if(!password)throw Error('Configure CATALOG_PASSWORD no ambiente do servidor.');
@@ -31,7 +32,16 @@ async function serveCatalogModel(req,res,pathname){
  return true;
 }
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.bin':'application/octet-stream'};
-const sharedRequest=createShareHandler({root,password,authorized});
+async function canOpenDiversos(req,product){
+ const access=await accounts.diversosAccess(req);
+ return access.admin || access.products.includes(product);
+}
+const sharedRequest=createShareHandler({root,password,authorized,
+ canOpenModel:(req,model)=>{
+  const product=productForModel(model);
+  return !product || canOpenDiversos(req,product);
+ }
+});
 const spaceChecklistRequest=createSpaceChecklistHandler({accountRole:req=>accounts.session(req)?.role});
 const publicPages = new Map([
  ['/emc', 'index.html'],
@@ -46,7 +56,7 @@ const publicAssets = new Set([
 ]);
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');
- let url,pathname;try{url=new URL(req.url,'http://localhost');pathname=decodeURIComponent(url.pathname)}catch{res.writeHead(400).end();return}
+ let url,pathname;try{url=new URL(req.url,'http://localhost');pathname=path.posix.normalize(decodeURIComponent(url.pathname))}catch{res.writeHead(400).end();return}
  if(pathname==='/health'){res.writeHead(200,{'Content-Type':'application/json'}).end('{"ok":true}');return}
  if(await accounts.handle(req,res,pathname))return;
  if(await serveCatalogModel(req,res,pathname))return;
@@ -67,6 +77,17 @@ const server=http.createServer(async(req,res)=>{
  }
  const entry=publicPages.get(pathname);
  if(!entry&&!publicAssets.has(pathname)&&!authorized(req)){res.writeHead(401,{'Cache-Control':'no-store'}).end();return}
+ const restricted=pathname.startsWith('/assets/diversos/');
+ if(restricted){
+  try{
+   if(!await canOpenDiversos(req,productForAsset(pathname))){
+    res.writeHead(403,{'Cache-Control':'no-store'}).end();return
+   }
+  }catch(error){
+   console.error('Falha ao verificar acesso a Diversos:',error.message);
+   res.writeHead(503,{'Cache-Control':'no-store'}).end();return
+  }
+ }
  const file=path.resolve(root,entry||'.'+pathname);if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
  let stat;try{stat=await fs.promises.stat(file);if(!stat.isFile())throw Error()}catch{res.writeHead(404).end();return}
  const extension=path.extname(file);
@@ -76,7 +97,7 @@ const server=http.createServer(async(req,res)=>{
   return encoding.trim()==='gzip' && !parameters.some(parameter=>/^q\s*=\s*0(?:\.0*)?$/.test(parameter.trim()));
  });
  const compressed=compressible && acceptsGzip;
- const headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':entry?'no-store':'private, max-age=86400'};
+ const headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':entry||restricted?'no-store':'private, max-age=86400'};
  if(compressible) headers.Vary='Accept-Encoding';
  if(compressed) headers['Content-Encoding']='gzip';
  else headers['Content-Length']=stat.size;

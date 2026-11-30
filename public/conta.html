@@ -22,6 +22,10 @@ a{color:#eef9fe}#status{min-height:1.5rem;text-align:center}.row{border-top:1px 
 .row p{margin:.35rem 0;overflow-wrap:anywhere}.row label{margin:.55rem 0}
 a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#152833;color:#fff;border:1px solid #8093a0}
 .account-area img{width:4rem;height:1.9rem;object-fit:contain}
+.diversos-access{display:grid;gap:.5rem;margin:.8rem 0 0;padding:.75rem;border:1px solid #728999;border-radius:.5rem}
+.diversos-access label{display:flex;align-items:center;gap:.45rem;margin:0}
+.diversos-access input{width:auto;min-height:auto}
+.diversos-access button{justify-self:start}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -177,6 +181,43 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
     }
   };
 
+  function diversosPermissions(account, products) {
+    const settings = document.createElement('fieldset');
+    settings.className = 'diversos-access';
+    const title = document.createElement('legend');
+    title.textContent = 'Acesso a Diversos';
+    settings.append(title);
+    const options = products.map(product => {
+      const label = document.createElement('label');
+      const option = document.createElement('input');
+      option.type = 'checkbox';
+      option.value = product.id;
+      option.checked = (account.diversos || []).includes(product.id);
+      label.append(option,product.label);
+      settings.append(label);
+      return option;
+    });
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'secondary';
+    save.textContent = 'Salvar acesso';
+    const confirmation = document.createElement('p');
+    confirmation.setAttribute('role','status');
+    save.onclick = async () => {
+      save.disabled = true;
+      confirmation.textContent = '';
+      try {
+        const selection = options.filter(option=>option.checked).map(option=>option.value);
+        const reply = await api('/api/admin/accounts/'+account.id+'/diversos',{products:selection});
+        if (!reply.response.ok) throw Error(reply.data.message || 'Não foi possível salvar o acesso.');
+        confirmation.textContent = 'Acesso atualizado.';
+      } catch (error) {confirmation.textContent = error.message;}
+      finally {save.disabled = false;}
+    };
+    settings.append(save,confirmation);
+    return settings;
+  }
+
   async function refresh() {
     const rows = get('accounts');
     try {
@@ -198,6 +239,9 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
         const brand = value => value==='emc'?'EMC':value==='space'?'Space Power Jump':'';
         state.textContent = account.active?'Ativa · '+brand(account.affiliation):account.hasCode?'Código gerado · '+brand(account.affiliation):'Pendente';
         row.append(name,details,registration,state);
+        if (account.active && account.affiliation==='emc' && data.diversosProducts?.length) {
+          row.append(diversosPermissions(account,data.diversosProducts));
+        }
         if (!account.active) {
           const label = document.createElement('label');
           label.textContent = 'Vínculo';

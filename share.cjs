@@ -182,7 +182,7 @@ header{position:absolute;inset:0 0 auto;z-index:2;padding:14px 18px;background:#
 <script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
 }
 
-function createShareHandler({root,password,authorized}) {
+function createShareHandler({root,password,authorized,canOpenModel}) {
   let secret;
   const getSecret = () => secret ??= readShareKey(path.join(path.dirname(root),'.env.share-key'));
   const bindings = path.join(path.dirname(root),'.env.share-bindings');
@@ -209,6 +209,7 @@ function createShareHandler({root,password,authorized}) {
         if (!source) {
           return message(res,404,'Modelo indisponível.');
         }
+        if (!await canOpenModel(req,model)) return message(res,403,'Este brinquedo precisa de liberação do administrador.');
         if (source.exterior) {
           const stat = await fs.stat(path.join(root,source.file)).catch(error => {
             if (error.code !== 'ENOENT') throw error;
@@ -238,6 +239,7 @@ function createShareHandler({root,password,authorized}) {
       if (Date.now() >= Number(expires)*1000) {
         return message(res,410,'Link expirado. Peça um novo compartilhamento ao vendedor.');
       }
+      if (!await canOpenModel(req,model)) return message(res,403,'Entre com uma conta autorizada para abrir este brinquedo.');
       if (!babyModels.has(model) && !model.startsWith('ext')) {
         const bindingPath = path.join(bindings,expires+'.'+nonce);
         const binding = await readBinding(bindingPath);
