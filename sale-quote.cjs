@@ -24,7 +24,7 @@ th{background:#e8f2f4}td:nth-child(n+2){white-space:nowrap}.total{text-align:rig
 button{border:0;border-radius:.4rem;padding:.65rem .85rem;background:#263c49;color:#fff;font:inherit;cursor:pointer}
 a{color:#215a66}@media print{.actions{display:none}main{padding:0}tr{break-inside:avoid}}
 </style></head><body><main>
-<nav class="actions" aria-label="Ações do orçamento"><a href="/vendas?modo=orcamento">← Voltar aos orçamentos</a><button type="button" onclick="window.print()">Imprimir ou salvar PDF</button></nav>
+<nav class="actions" aria-label="Ações do orçamento"><a href="/vendas?historico=orcamentos">← Voltar aos orçamentos</a><button type="button" onclick="window.print()">Imprimir ou salvar PDF</button></nav>
 <header><h1>Orçamento #${escape(sale.number)}</h1><img src="/assets/f1ac55cd8529aafd7b72d878.png" alt="EMC Playgrounds"></header>
 <p><strong>Cliente:</strong> ${escape(sale.customer)}</p>
 <p><strong>Data:</strong> ${escape(dates.format(new Date(sale.createdAt)))}</p>

@@ -28,6 +28,7 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
 .badge.approved{background:#c7edbe;color:#14392c}.badge.quote{background:#d8ebff;color:#19344e}
 .mode-links{display:flex;flex-wrap:wrap;gap:.65rem;margin:.75rem 0}
 .mode-links [aria-current]{font-weight:700;text-decoration:none}
+[hidden]{display:none!important}
 [role="status"]{min-height:1.25rem}
 </style>
 </head>
@@ -35,11 +36,11 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
 <main>
 <nav aria-label="Navegação"><a href="/emc">← Catálogo EMC</a><a href="/conta">Minha conta</a></nav>
 <h1 id="salesTitle">Vendas EMC</h1>
-<nav class="mode-links" aria-label="Tipo de documento">
-  <a id="saleMode" href="/vendas">Vendas</a>
-  <a id="quoteMode" href="/vendas?modo=orcamento">Orçamentos</a>
+<nav class="mode-links" id="historyNav" aria-label="Tipo de histórico">
+  <a id="saleMode" href="/vendas">Histórico de vendas</a>
+  <a id="quoteMode" href="/vendas?historico=orcamentos">Histórico de orçamentos</a>
 </nav>
-<section aria-labelledby="newSaleTitle">
+<section id="newDocument" aria-labelledby="newSaleTitle" hidden>
   <h2 id="newSaleTitle">Nova venda</h2>
   <form id="saleForm">
     <label>Cliente <input id="customer" required maxlength="150" placeholder="Nome ou razão social"></label>
@@ -77,11 +78,18 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   </form>
   <p id="formStatus" role="status"></p>
 </section>
-<section aria-labelledby="historyTitle">
+<section id="documentHistory" aria-labelledby="historyTitle">
   <div class="sale-head">
     <h2 id="historyTitle">Minhas vendas</h2>
     <button id="reload" class="secondary" type="button">Atualizar histórico</button>
   </div>
+  <label id="salesStatusFilter">Situação
+    <select id="historyFilter">
+      <option value="">Todas</option>
+      <option value="pending">Em análise</option>
+      <option value="approved">Aprovadas</option>
+    </select>
+  </label>
   <p id="historyStatus" role="status"></p>
   <div id="history"></div>
 </section>
@@ -90,8 +98,13 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
 (() => {
   const get = id => document.getElementById(id);
   const params=new URLSearchParams(location.search);
-  const quoteMode=params.get('modo')==='orcamento';
+  const mode=params.get('modo');
   const selectedModel=params.get('modelo');
+  const creating=Boolean(selectedModel && (mode==='venda'||mode==='orcamento'));
+  const quoteMode=creating ? mode==='orcamento' : params.get('historico')==='orcamentos'||mode==='orcamento';
+  get('newDocument').hidden=!creating;
+  get('documentHistory').hidden=get('historyNav').hidden=creating;
+  get('salesStatusFilter').hidden=quoteMode;
   get(quoteMode?'quoteMode':'saleMode').setAttribute('aria-current','page');
   if (quoteMode) {
     get('salesTitle').textContent='Orçamentos EMC';
@@ -242,7 +255,7 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
 
   get('saleForm').onsubmit=async event=>{
     event.preventDefault();
-    if (sending||!lines.size) return;
+    if (!creating||sending||!lines.size) return;
     sending=true;showLines();formStatus.textContent='Enviando…';
     try {
       requestId??=crypto.randomUUID();
@@ -251,14 +264,8 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
       const record=await api('/api/sales',{requestId,kind:quoteMode?'quote':'sale',customer:get('customer').value,
         cpf:get('clientCpf').value,email:get('clientEmail').value,installationAddress:get('installationAddress').value,
         attachments,items:[...lines].map(([productId,quantity])=>({productId,quantity}))});
-      requestId=undefined;lines.clear();get('saleForm').reset();
-      renderProductOptions();
-      if (quoteMode) {
-        location.assign('/vendas/orcamento/'+record.id);
-        return;
-      }
-      formStatus.textContent='Venda #'+record.number+' enviada para aprovação.';
-      await loadHistory();
+      requestId=undefined;lines.clear();
+      location.assign(quoteMode?'/vendas/orcamento/'+record.id:'/vendas');
     } catch (error) {formStatus.textContent=error.message;}
     finally {sending=false;showLines();}
   };
@@ -267,7 +274,7 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     const card=node('article','','sale'), head=node('div','','sale-head');
     const approved=sale.status==='approved', quote=sale.kind==='quote';
     head.append(node('strong','#'+sale.number+' · '+sale.customer),
-      node('span',quote?'Orçamento':approved?'Aprovada':'Pendente','badge'+(quote?' quote':approved?' approved':'')));
+      node('span',quote?'Orçamento':approved?'Aprovada':'Em análise','badge'+(quote?' quote':approved?' approved':'')));
     card.append(head,node('p',(admin?'Vendedor: '+sale.sellerName+' · ':'')+'Enviada em '+date(sale.createdAt)));
     const items=node('ul');
     for (const item of sale.items) items.append(node('li',item.quantity+' × '+item.name+' · '+money(item.totalCents)));
@@ -304,21 +311,36 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     return card;
   }
 
+  let history=[];
+  let admin=false;
+  function showHistory() {
+    const filter=quoteMode?'':get('historyFilter').value;
+    const records=history.filter(sale=>(sale.kind==='quote')===quoteMode && (!filter||sale.status===filter));
+    get('historyTitle').textContent=quoteMode?(admin?'Orçamentos':'Meus orçamentos'):(admin?'Vendas e aprovações':'Minhas vendas');
+    get('history').replaceChildren(...records.map(sale=>saleCard(sale,admin)));
+    historyStatus.textContent=records.length?'':quoteMode?'Nenhum orçamento registrado.':
+      filter?'Nenhuma venda nessa situação.':'Nenhuma venda registrada.';
+  }
+
   async function loadHistory() {
     const current=++version;
     historyStatus.textContent='Carregando histórico…';
     try {
       const {role,sales}=await api('/api/sales');
       if (current!==version) return;
-      const admin=role==='admin';
-      const records=sales.filter(sale=>(sale.kind==='quote')===quoteMode);
-      get('historyTitle').textContent=quoteMode?(admin?'Orçamentos':'Meus orçamentos'):(admin?'Vendas e aprovações':'Minhas vendas');
-      get('history').replaceChildren(...records.map(sale=>saleCard(sale,admin)));
-      historyStatus.textContent=records.length?'':quoteMode?'Nenhum orçamento registrado.':'Nenhuma venda registrada.';
+      admin=role==='admin';
+      history=sales;
+      showHistory();
     } catch (error) {if (current===version) historyStatus.textContent=error.message;}
   }
 
-  get('reload').onclick=loadHistory;
+  if (!creating) {
+    get('reload').onclick=loadHistory;
+    get('historyFilter').onchange=showHistory;
+    loadHistory();
+    return;
+  }
+
   get('productCatalog').onchange=renderProductOptions;
   get('productSearch').oninput=renderProductOptions;
   get('productSearch').onkeydown=event=>{
@@ -337,7 +359,6 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     }
     renderProductOptions();showLines();
   }).catch(error=>{formStatus.textContent=error.message;});
-  loadHistory();
 })();
 </script>
 </body>
