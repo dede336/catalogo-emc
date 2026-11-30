@@ -56,6 +56,16 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
 </div>
 <section id="administration" hidden>
   <h2>Contas e liberações</h2>
+  <section class="row" id="diversosGrant" aria-labelledby="diversosGrantTitle">
+    <h3 id="diversosGrantTitle">Liberar modelos bloqueados</h3>
+    <label>Conta EMC
+      <select id="diversosAccount" disabled>
+        <option value="">Selecione uma conta</option>
+      </select>
+    </label>
+    <p id="diversosGrantStatus" role="status">Carregando contas…</p>
+    <div id="diversosGrantOptions"></div>
+  </section>
   <div class="row">
     <label>Vínculo do novo cadastro
       <select id="inviteAffiliation">
@@ -185,7 +195,7 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
     const settings = document.createElement('fieldset');
     settings.className = 'diversos-access';
     const title = document.createElement('legend');
-    title.textContent = 'Acesso a Diversos';
+    title.textContent = 'Brinquedos de Diversos';
     settings.append(title);
     const options = products.map(product => {
       const label = document.createElement('label');
@@ -210,6 +220,7 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
         const selection = options.filter(option=>option.checked).map(option=>option.value);
         const reply = await api('/api/admin/accounts/'+account.id+'/diversos',{products:selection});
         if (!reply.response.ok) throw Error(reply.data.message || 'Não foi possível salvar o acesso.');
+        account.diversos = selection;
         confirmation.textContent = 'Acesso atualizado.';
       } catch (error) {confirmation.textContent = error.message;}
       finally {save.disabled = false;}
@@ -218,11 +229,36 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
     return settings;
   }
 
+  function showDiversosGrants(accounts, products) {
+    const select = get('diversosAccount');
+    const status = get('diversosGrantStatus');
+    const options = get('diversosGrantOptions');
+    const current = select.value;
+    const eligible = accounts.filter(account=>account.active && account.affiliation==='emc');
+    select.replaceChildren(new Option('Selecione uma conta',''));
+    for (const account of eligible) {
+      const label = account.fullName ? account.fullName+' ('+account.username+')' : account.username;
+      select.append(new Option(label,account.id));
+    }
+    select.value = eligible.some(account=>account.id===current)?current:'';
+    select.disabled = !eligible.length || !products.length;
+    select.onchange = () => {
+      const account = eligible.find(item=>item.id===select.value);
+      options.replaceChildren();
+      if (account && products.length) options.append(diversosPermissions(account,products));
+      status.textContent = !eligible.length ? 'A conta precisa concluir o cadastro com vínculo EMC para aparecer aqui.'
+        : !products.length ? 'Nenhum brinquedo bloqueado disponível.'
+        : account ? '' : 'Escolha a conta para marcar os brinquedos que ela pode ver.';
+    };
+    select.onchange();
+  }
+
   async function refresh() {
     const rows = get('accounts');
     try {
       const {response,data} = await api('/api/admin/accounts');
       if (!response.ok) throw Error(data.message);
+      showDiversosGrants(data.accounts,data.diversosProducts ?? []);
       rows.replaceChildren();
       if (!data.accounts.length) rows.textContent = 'Nenhuma conta cadastrada.';
       for (const account of data.accounts) {
@@ -239,9 +275,6 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
         const brand = value => value==='emc'?'EMC':value==='space'?'Space Power Jump':'';
         state.textContent = account.active?'Ativa · '+brand(account.affiliation):account.hasCode?'Código gerado · '+brand(account.affiliation):'Pendente';
         row.append(name,details,registration,state);
-        if (account.active && account.affiliation==='emc' && data.diversosProducts?.length) {
-          row.append(diversosPermissions(account,data.diversosProducts));
-        }
         if (!account.active) {
           const label = document.createElement('label');
           label.textContent = 'Vínculo';
@@ -280,7 +313,10 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
         }
         rows.append(row);
       }
-    } catch (error) {status.textContent = error.message;}
+    } catch (error) {
+      status.textContent = error.message;
+      get('diversosGrantStatus').textContent = 'Não foi possível carregar as contas. Clique em Atualizar lista.';
+    }
   }
 
   get('generateInvite').onclick = async () => {
