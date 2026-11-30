@@ -83,13 +83,18 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     <h2 id="historyTitle">Minhas vendas</h2>
     <button id="reload" class="secondary" type="button">Atualizar histórico</button>
   </div>
-  <label id="salesStatusFilter">Situação
-    <select id="historyFilter">
-      <option value="">Todas</option>
-      <option value="pending">Em análise</option>
-      <option value="approved">Aprovadas</option>
-    </select>
-  </label>
+  <div id="salesHistoryFilters" class="product-filters">
+    <label>Buscar venda
+      <input id="saleSearch" type="search" placeholder="Nome, nº da venda, CPF ou modelo" autocomplete="off">
+    </label>
+    <label>Situação
+      <select id="historyFilter">
+        <option value="">Todas</option>
+        <option value="pending">Em análise</option>
+        <option value="approved">Aprovadas</option>
+      </select>
+    </label>
+  </div>
   <p id="historyStatus" role="status"></p>
   <div id="history"></div>
 </section>
@@ -104,7 +109,7 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   const quoteMode=creating ? mode==='orcamento' : params.get('historico')==='orcamentos'||mode==='orcamento';
   get('newDocument').hidden=!creating;
   get('documentHistory').hidden=get('historyNav').hidden=creating;
-  get('salesStatusFilter').hidden=quoteMode;
+  get('salesHistoryFilters').hidden=quoteMode;
   get(quoteMode?'quoteMode':'saleMode').setAttribute('aria-current','page');
   if (quoteMode) {
     get('salesTitle').textContent='Orçamentos EMC';
@@ -312,15 +317,35 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     return card;
   }
 
+  function matchesSale(sale, search) {
+    if (!search) return true;
+
+    const reference = /^(?:#\s*|venda\s*(?:n[º°o.]?\s*|numero\s*)?)(\d+)$/.exec(search);
+    if (reference) return sale.number===Number(reference[1]);
+    if (/^\d+$/.test(search) && sale.number===Number(search)) return true;
+
+    const cpf = /^[\d.\s-]+$/.test(search) ? search.replace(/\D/g,'') : '';
+    if (cpf.length===11) return sale.client?.cpf?.replace(/\D/g,'')===cpf;
+
+    const terms=search.split(/\s+/);
+    const fields=[sale.customer,...sale.items.flatMap(item=>[item.name,item.id])];
+    return fields.some(value=>{
+      const field=normalizeSearch(value??'');
+      return terms.every(term=>field.includes(term));
+    });
+  }
+
   let history=[];
   let admin=false;
   function showHistory() {
     const filter=quoteMode?'':get('historyFilter').value;
-    const records=history.filter(sale=>(sale.kind==='quote')===quoteMode && (!filter||sale.status===filter));
+    const search=quoteMode?'':normalizeSearch(get('saleSearch').value);
+    const records=history.filter(sale=>(sale.kind==='quote')===quoteMode &&
+      (!filter||sale.status===filter) && matchesSale(sale,search));
     get('historyTitle').textContent=quoteMode?(admin?'Orçamentos':'Meus orçamentos'):(admin?'Vendas e aprovações':'Minhas vendas');
     get('history').replaceChildren(...records.map(sale=>saleCard(sale,admin)));
     historyStatus.textContent=records.length?'':quoteMode?'Nenhum orçamento registrado.':
-      filter?'Nenhuma venda nessa situação.':'Nenhuma venda registrada.';
+      search?'Nenhuma venda encontrada.':filter?'Nenhuma venda nessa situação.':'Nenhuma venda registrada.';
   }
 
   async function loadHistory() {
@@ -338,6 +363,7 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   if (!creating) {
     get('reload').onclick=loadHistory;
     get('historyFilter').onchange=showHistory;
+    get('saleSearch').oninput=showHistory;
     loadHistory();
     return;
   }
