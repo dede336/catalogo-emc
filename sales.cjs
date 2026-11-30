@@ -4,6 +4,8 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {validCpf} = require('./accounts.cjs');
+const {createSaleDocuments} = require('./sale-documents.cjs');
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noStore = {'Cache-Control':'no-store'};
 
@@ -15,15 +17,19 @@ function fail(status,message) {
   throw Object.assign(new Error(message),{status});
 }
 
-async function readJson(req) {
-  if ((req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json') {
-    fail(415,'Formato de dados inválido.');
-  }
+function checkOrigin(req) {
   if (req.headers.origin) {
     let host;
     try {host=new URL(req.headers.origin).host;} catch {}
     if (host!==req.headers.host) fail(403,'Origem inválida.');
   }
+}
+
+async function readJson(req) {
+  if ((req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json') {
+    fail(415,'Formato de dados inválido.');
+  }
+  checkOrigin(req);
   let bytes=0;
   const chunks=[];
   for await (const chunk of req) {
@@ -66,6 +72,7 @@ function catalogProducts(html,access) {
 
 function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.config','catalogo-emc')}) {
   const file=path.join(directory,'sales.json');
+  const documents=createSaleDocuments(directory);
   let queue=Promise.resolve();
 
   async function load() {
@@ -79,10 +86,16 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
     }
   }
 
+  function serialize(action) {
+    const work=queue.then(action);
+    queue=work.catch(()=>{});
+    return work;
+  }
+
   function change(update) {
-    const work=queue.then(async()=>{
+    return serialize(async()=>{
       const records=await load();
-      const result=update(records);
+      const result=await update(records);
       await fs.mkdir(directory,{recursive:true,mode:0o700});
       const temp=file+'.'+crypto.randomBytes(8).toString('hex')+'.tmp';
       try {
@@ -93,8 +106,6 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
       }
       return result;
     });
-    queue=work.catch(()=>{});
-    return work;
   }
 
   async function allowedProducts(req) {
@@ -109,10 +120,20 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
     if (!sellerName) fail(403,'Conta EMC ativa necessária.');
     const duplicate=sale=>sale.sellerId===current.id && sale.requestId===data.requestId;
     const prior=(await load()).find(duplicate);
-    if (prior) return send(res,200,prior);
+    if (prior) return send(res,200,await documents.publicSale(prior));
     const customer=typeof data.customer==='string'?data.customer.trim():'';
     if (!customer || customer.length>150) fail(400,'Informe o nome do cliente.');
     if (!Array.isArray(data.items) || !data.items.length || data.items.length>40) fail(400,'Inclua de 1 a 40 itens na venda.');
+    const client = {
+      cpf: typeof data.cpf==='string'?data.cpf.trim():'',
+      email: typeof data.email==='string'?data.email.trim():'',
+      installationAddress: typeof data.installationAddress==='string'?data.installationAddress.trim():'',
+    };
+    if (client.cpf && (!/^[\d.\s-]+$/.test(client.cpf) || !validCpf(client.cpf.replace(/\D/g,'')))) fail(400,'Informe um CPF válido.');
+    client.cpf=client.cpf.replace(/\D/g,'');
+    if (client.email && (client.email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(client.email))) fail(400,'Informe um e-mail válido.');
+    if (client.installationAddress.length>300) fail(400,'Use até 300 caracteres no endereço da instalação.');
+    const manifest=documents.validate(data.attachments ?? []);
     const products=await allowedProducts(req), used=new Set();
     const items=data.items.map(line=>{
       const product=products.get(line?.productId), quantity=line?.quantity;
@@ -122,23 +143,35 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
       used.add(product.id);
       return {...product,quantity,totalCents:product.priceCents*quantity};
     });
-    const sale=await change(records=>{
-      const existing=records.find(duplicate);
-      if (existing) return existing;
-      const record={
-        number:records.length+1,id:crypto.randomUUID(),requestId:data.requestId,customer,sellerId:current.id,sellerName,
-        items,totalCents:items.reduce((total,line)=>total+line.totalCents,0),status:'pending',createdAt:new Date().toISOString()
-      };
-      records.push(record);
-      return record;
-    });
-    send(res,201,sale);
+    let sale, newId;
+    try {
+      sale=await change(async records=>{
+        const existing=records.find(duplicate);
+        if (existing) return existing;
+        newId=crypto.randomUUID();
+        const record={
+          number:records.length+1,id:newId,requestId:data.requestId,customer,sellerId:current.id,sellerName,
+          items,totalCents:items.reduce((total,line)=>total+line.totalCents,0),status:'pending',createdAt:new Date().toISOString(),
+          privateDetails:await documents.details(newId,client),
+          attachments:await documents.collect(current.id,data.requestId,manifest,newId),
+        };
+        records.push(record);
+        return record;
+      });
+    } catch (error) {
+      if(newId)await documents.discardSale(newId).catch(()=>{});
+      throw error;
+    }
+    if (manifest.length) await serialize(()=>documents.discardDraft(current.id,data.requestId)).catch(()=>{});
+    send(res,201,await documents.publicSale(sale));
   }
 
   return async function salesRequest(req,res,pathname) {
     const approval=pathname.match(/^\/api\/sales\/([a-f0-9-]{36})\/approve$/);
+    const upload=pathname.match(/^\/api\/sales\/uploads\/([a-f0-9-]{36})\/([0-5])\/([0-9]|1[0-5])$/);
+    const download=pathname.match(/^\/api\/sales\/([a-f0-9-]{36})\/attachments\/([0-5])$/);
     const page=pathname==='/vendas';
-    if (!page && pathname!=='/api/sales' && pathname!=='/api/sales/products' && !approval) return false;
+    if (!page && pathname!=='/api/sales' && pathname!=='/api/sales/products' && !approval && !upload && !download) return false;
     const current=accounts.session(req);
     if (!['emc','admin'].includes(current?.role)) {
       if (page && !current && ['GET','HEAD'].includes(req.method)) res.writeHead(303,{...noStore,Location:'/conta'}).end();
@@ -153,7 +186,30 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
         send(res,200,{products:[...(await allowedProducts(req)).values()]});
       } else if (pathname==='/api/sales' && req.method==='GET') {
         const sales=(await load()).filter(s=>current.role==='admin'||s.sellerId===current.id).reverse();
-        send(res,200,{role:current.role,sales});
+        send(res,200,{role:current.role,sales:await Promise.all(sales.map(documents.publicSale))});
+      } else if(upload && req.method==='POST') {
+        checkOrigin(req);
+        const [,requestId,slot,part]=upload;
+        if (!uuid.test(requestId)) fail(400,'Identificador de envio inválido.');
+        if (!await accounts.salesName(current)) fail(403,'Conta EMC ativa necessária.');
+        const bytes=await documents.readChunk(req);
+        await serialize(async()=>{
+          if ((await load()).some(s=>s.sellerId===current.id && s.requestId===requestId)) return;
+          await documents.writeChunk(current.id,requestId,Number(slot),Number(part),bytes);
+        });
+        res.writeHead(204,noStore).end();
+      } else if(download && ['GET','HEAD'].includes(req.method)) {
+        const [,id,slot]=download;
+        const sale=(await load()).find(s=>s.id===id && (current.role==='admin'||s.sellerId===current.id));
+        const attachment=sale?.attachments?.find(document=>String(document.slot)===slot);
+        if(!attachment) fail(404,'Anexo não encontrado.');
+        const headers={...noStore,'Content-Type':attachment.mime,'Content-Length':attachment.bytes,
+          'Content-Disposition':'attachment; filename="'+attachment.filename+'"','X-Content-Type-Options':'nosniff'};
+        if(req.method==='HEAD') res.writeHead(200,headers).end();
+        else {
+          const bytes=await documents.readDocument(id,attachment.slot);
+          res.writeHead(200,headers).end(bytes);
+        }
       } else if (pathname==='/api/sales' && req.method==='POST') {
         await create(req,res,current);
       } else if (approval && req.method==='POST') {
@@ -168,7 +224,7 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
           }
           return record;
         });
-        send(res,200,sale);
+        send(res,200,await documents.publicSale(sale));
       } else fail(405,'Método não permitido.');
     } catch (error) {
       if (!error.status) console.error('Falha no sistema de vendas:',error.message);

@@ -314,4 +314,4 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
   return {session,handle,diversosAccess,salesName};
 }
 
-module.exports = {createCatalogAccounts};
+module.exports = {createCatalogAccounts,validCpf};

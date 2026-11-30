@@ -11,10 +11,15 @@ a{color:inherit}nav,.actions,.sale-head{display:flex;gap:.65rem;align-items:cent
 nav,.sale-head{justify-content:space-between}h1,h2{margin:.5rem 0 1rem}
 section{background:#263c49;padding:clamp(1rem,4vw,1.6rem);border-radius:.85rem;margin:1rem 0}
 form,label,.lines{display:grid;gap:.6rem}
-input,select,button{font:inherit;border-radius:.5rem;min-height:44px;padding:.55rem .7rem}
-input,select{min-width:0;width:100%;background:#152833;color:inherit;border:1px solid #8ba0ad}
+input,select,textarea,button{font:inherit;border-radius:.5rem;min-height:44px;padding:.55rem .7rem}
+input,select,textarea{min-width:0;width:100%;background:#152833;color:inherit;border:1px solid #8ba0ad}
 button{background:#b5f32a;color:#152131;border:0;font-weight:650;cursor:pointer}
 button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
+.product-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.65rem}
+#productResults:empty{display:none}
+.attachments{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.65rem}
+.file-help{margin:0;color:#bed0d9;font-size:.9rem}.sale-docs{display:flex;flex-wrap:wrap;gap:.3rem 1rem;padding-left:0;list-style:none}
+.sale-docs a{overflow-wrap:anywhere}
 .actions>label{flex:1 1 15rem}.actions>.quantity{flex:0 1 7rem}.actions{align-items:end}
 .actions .description{flex:1 1 12rem}.total{text-align:right;font-weight:700}
 .lines{list-style:none;padding:0;margin:0}.lines li,.sale{padding:.7rem 0;border-bottom:1px solid #506a78}
@@ -32,11 +37,34 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   <h2 id="newSaleTitle">Nova venda</h2>
   <form id="saleForm">
     <label>Cliente <input id="customer" required maxlength="150" placeholder="Nome ou razão social"></label>
+    <div class="product-filters">
+      <label>CPF do cliente <input id="clientCpf" inputmode="numeric" maxlength="18" placeholder="000.000.000-00"></label>
+      <label>E-mail do cliente <input id="clientEmail" type="email" maxlength="254" autocomplete="off"></label>
+    </div>
+    <label>Endereço de instalação <textarea id="installationAddress" maxlength="300" rows="2" placeholder="Rua, número, bairro, cidade e CEP"></textarea></label>
+    <div class="attachments">
+      <label>Comprovante de endereço <input id="addressProof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+      <label>Fotos do local <input id="projectPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+    </div>
+    <p class="file-help">Anexos opcionais. Até 5 fotos e 8 MB por arquivo, com limite de 24 MB no total.</p>
+    <div class="product-filters">
+      <label>Catálogo
+        <select id="productCatalog">
+          <option value="">Todos os catálogos</option>
+          <option value="play">Playground</option>
+          <option value="tramp">Trampolim</option>
+          <option value="ext">Área Externa</option>
+          <option value="diversos">Diversos</option>
+        </select>
+      </label>
+      <label>Pesquisar modelo <input id="productSearch" type="search" placeholder="Digite o nome ou o número" autocomplete="off"></label>
+    </div>
     <div class="actions">
       <label>Modelo <select id="product" disabled><option value="">Carregando modelos…</option></select></label>
       <label class="quantity">Quantidade <input id="quantity" type="number" min="1" max="999" step="1" value="1"></label>
       <button id="add" class="secondary" type="button" disabled>Adicionar</button>
     </div>
+    <p id="productResults" role="status"></p>
     <ul class="lines" id="lines"></ul>
     <div class="total" id="total">Total R$ 0,00</div>
     <button id="send" type="submit" disabled>Enviar para aprovação</button>
@@ -58,6 +86,49 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   const money = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
   const date = value => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(value));
   const products = new Map(), lines = new Map();
+  const catalogs = new Map([['play','Playground'],['tramp','Trampolim'],['ext','Área Externa'],['diversos','Diversos']]);
+  const categoryOf = id => id==='cama-2m'?'play':id.split('-')[0];
+  const normalizeSearch = value => value.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
+
+  function renderProductOptions() {
+    const selector=get('product'), current=selector.value;
+    const category=get('productCatalog').value;
+    const search=normalizeSearch(get('productSearch').value);
+    const tokens=search?search.split(/\s+/):[];
+    const groups=new Map();
+    let found=0;
+    for (const product of products.values()) {
+      const key=categoryOf(product.id);
+      const label=catalogs.get(key);
+      if (!label || (category && key!==category)) continue;
+      const keywords=normalizeSearch(label+' '+product.name);
+      if (!tokens.every(token=>keywords.includes(token))) continue;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(product);
+      found++;
+    }
+    selector.replaceChildren(new Option(found?'Selecione o modelo':'Nenhum modelo disponível',''));
+    for (const [key,label] of catalogs) {
+      const entries=groups.get(key);
+      if (!entries) continue;
+      if (/^\d+$/.test(search)) {
+        entries.sort((a,b)=>Number(b.id.split('-').at(-1)===search)-Number(a.id.split('-').at(-1)===search));
+      }
+      const group=document.createElement('optgroup');
+      group.label=label;
+      for (const product of entries) group.append(new Option(product.name+' · '+money(product.priceCents),product.id));
+      selector.append(group);
+    }
+    selector.value=[...groups.values()].some(group=>group.some(product=>product.id===current))?current:'';
+    selector.disabled=!found;
+    get('productResults').textContent=!found?'Nenhum modelo encontrado.':
+      search?found+(found===1?' modelo encontrado.':' modelos encontrados.'):'';
+    syncAddButton();
+  }
+
+  function syncAddButton() {
+    get('add').disabled=sending||!products.has(get('product').value);
+  }
   const formStatus=get('formStatus'), historyStatus=get('historyStatus');
   let requestId, sending=false, version=0;
 
@@ -105,8 +176,9 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     }
     get('total').textContent='Total '+money(total);
     get('send').disabled=sending||!lines.size;
-    get('add').disabled=sending||!products.size;
-    get('customer').readOnly=sending;
+    syncAddButton();
+    for (const id of ['customer','clientCpf','clientEmail','installationAddress']) get(id).readOnly=sending;
+    for (const id of ['addressProof','projectPhotos']) get(id).disabled=sending;
   }
 
   get('add').onclick=()=>{
@@ -118,15 +190,54 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     lines.set(id,n);formStatus.textContent='';get('product').value='';amount.value=1;showLines();
   };
 
+  function chosenAttachments() {
+    const proof=get('addressProof').files[0];
+    const photos=[...get('projectPhotos').files];
+    if (photos.length>5) throw Error('Selecione até cinco fotos.');
+    const files=photos.map((file,index)=>({file,slot:index+1}));
+    if (proof) files.unshift({file:proof,slot:0});
+    let total=0;
+    for (const {file} of files) {
+      if (file.size<=0||file.size>8*1024*1024) throw Error('Cada anexo deve ter até 8 MB e não pode estar vazio.');
+      total+=file.size;
+    }
+    if (total>24*1024*1024) throw Error('Os anexos juntos devem ter até 24 MB.');
+    return files;
+  }
+
+  async function uploadAttachments(id,files) {
+    const chunkSize=512*1024;
+    const manifest=[];
+    for (const {file,slot} of files) {
+      formStatus.textContent='Enviando anexo '+(manifest.length+1)+' de '+files.length+'…';
+      for (let offset=0,part=0;offset<file.size;offset+=chunkSize,part++) {
+        const response=await fetch('/api/sales/uploads/'+id+'/'+slot+'/'+part,{
+          method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream'},
+          body:file.slice(offset,offset+chunkSize)
+        });
+        if (!response.ok) {
+          const error=await response.json().catch(()=>({}));
+          throw Error(error.message||'Não foi possível enviar um anexo. Tente novamente.');
+        }
+      }
+      manifest.push({slot,name:file.name,bytes:file.size});
+    }
+    return manifest;
+  }
+
   get('saleForm').onsubmit=async event=>{
     event.preventDefault();
     if (sending||!lines.size) return;
     sending=true;showLines();formStatus.textContent='Enviando…';
     try {
       requestId??=crypto.randomUUID();
+      const attachments=await uploadAttachments(requestId,chosenAttachments());
+      formStatus.textContent='Enviando venda…';
       const record=await api('/api/sales',{requestId,customer:get('customer').value,
-        items:[...lines].map(([productId,quantity])=>({productId,quantity}))});
+        cpf:get('clientCpf').value,email:get('clientEmail').value,installationAddress:get('installationAddress').value,
+        attachments,items:[...lines].map(([productId,quantity])=>({productId,quantity}))});
       requestId=undefined;lines.clear();get('saleForm').reset();
+      renderProductOptions();
       formStatus.textContent='Venda #'+record.number+' enviada para aprovação.';
       await loadHistory();
     } catch (error) {formStatus.textContent=error.message;}
@@ -142,6 +253,19 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
     const items=node('ul');
     for (const item of sale.items) items.append(node('li',item.quantity+' × '+item.name+' · '+money(item.totalCents)));
     card.append(items,node('strong','Total '+money(sale.totalCents)));
+    if (sale.client?.cpf) card.append(node('p','CPF: '+sale.client.cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4')));
+    if (sale.client?.email) card.append(node('p','E-mail: '+sale.client.email));
+    if (sale.client?.installationAddress) card.append(node('p','Local de instalação: '+sale.client.installationAddress));
+    if (sale.attachments?.length) {
+      const links=node('ul','','sale-docs');
+      for (const attachment of sale.attachments) {
+        const entry=node('li');
+        const link=node('a',attachment.slot===0?'Comprovante: '+attachment.name:'Foto: '+attachment.name);
+        link.href='/api/sales/'+sale.id+'/attachments/'+attachment.slot;
+        entry.append(link);links.append(entry);
+      }
+      card.append(links);
+    }
     if (sale.approvedAt) card.append(node('p','Aprovada em '+date(sale.approvedAt)));
     else if (admin) {
       const row=node('div','','actions'), button=node('button','Aprovar venda');
@@ -171,14 +295,17 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   }
 
   get('reload').onclick=loadHistory;
+  get('productCatalog').onchange=renderProductOptions;
+  get('productSearch').oninput=renderProductOptions;
+  get('productSearch').onkeydown=event=>{
+    if (event.key!=='Enter') return;
+    event.preventDefault();
+    if (!get('product').disabled) get('product').focus();
+  };
+  get('product').onchange=syncAddButton;
   api('/api/sales/products').then(({products:entries})=>{
-    const select=get('product');
-    select.replaceChildren(new Option('Selecione o modelo',''));
-    for (const product of entries) {
-      products.set(product.id,product);
-      select.append(new Option(product.name+' · '+money(product.priceCents),product.id));
-    }
-    select.disabled=!entries.length;showLines();
+    for (const product of entries) products.set(product.id,product);
+    renderProductOptions();showLines();
   }).catch(error=>{formStatus.textContent=error.message;});
   loadHistory();
 })();
