@@ -87,6 +87,15 @@ var MeshoptDecoder = (function () {
 			requests: {},
 		};
 
+		function fail(error) {
+			const index = workers.indexOf(worker);
+			if (index !== -1) workers.splice(index, 1);
+			worker.object.terminate();
+			for (const request of Object.values(worker.requests)) request.reject(error);
+			worker.requests = {};
+		}
+		worker.object.onerror = fail;
+		worker.object.onmessageerror = fail;
 		worker.object.onmessage = function (event) {
 			var data = event.data;
 
@@ -113,17 +122,19 @@ var MeshoptDecoder = (function () {
 		var blob = new Blob([source], { type: 'text/javascript' });
 		var url = URL.createObjectURL(blob);
 
-		for (var i = workers.length; i < count; ++i) {
-			workers[i] = createWorker(url);
+		try {
+			for (var i = workers.length; i < count; ++i) {
+				workers[i] = createWorker(url);
+			}
+
+			for (var i = count; i < workers.length; ++i) {
+				workers[i].object.postMessage({});
+			}
+
+			workers.length = count;
+		} finally {
+			URL.revokeObjectURL(url);
 		}
-
-		for (var i = count; i < workers.length; ++i) {
-			workers[i].object.postMessage({});
-		}
-
-		workers.length = count;
-
-		URL.revokeObjectURL(url);
 	}
 
 	function decodeWorker(count, size, source, mode, filter) {
@@ -158,6 +169,8 @@ var MeshoptDecoder = (function () {
 			} catch (error) {
 				self.postMessage({ id: data.id, count: data.count, action: 'reject', value: error });
 			}
+		}, function (error) {
+			self.postMessage({ id: data.id, count: data.count, action: 'reject', value: error });
 		});
 	}
 
@@ -180,17 +193,27 @@ var MeshoptDecoder = (function () {
 			decode(instance, instance.exports[decoders[mode]], target, count, size, source, instance.exports[filters[filter]]);
 		},
 		decodeGltfBufferAsync: function (count, size, source, mode, filter) {
-			if (workers.length > 0) {
-				return decodeWorker(count, size, source, decoders[mode], filters[filter]);
-			}
-
-			return ready.then(function () {
+			const decodeLocally = () => ready.then(function () {
 				var target = new Uint8Array(count * size);
 				decode(instance, instance.exports[decoders[mode]], target, count, size, source, instance.exports[filters[filter]]);
 				return target;
 			});
+			return workers.length
+				? decodeWorker(count, size, source, decoders[mode], filters[filter]).catch(decodeLocally)
+				: decodeLocally();
 		},
 	};
 })();
+
+let backgroundDecodingInitialized = false;
+MeshoptDecoder.enableBackgroundDecoding = function () {
+	if (backgroundDecodingInitialized || !MeshoptDecoder.supported || typeof Worker !== 'function') return;
+	backgroundDecodingInitialized = true;
+	try {
+		MeshoptDecoder.useWorkers(Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)));
+	} catch {
+		// Browsers that block workers can decode on the main thread.
+	}
+};
 
 export { MeshoptDecoder };

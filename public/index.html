@@ -4293,6 +4293,7 @@ async function standaloneStart(number, lightenGray, addMetalReflections, sharedM
  const loader = new T.aa();
  if (loadOptions.decoder) {
    const {MeshoptDecoder} = await import(loadOptions.decoder);
+   MeshoptDecoder.enableBackgroundDecoding();
    loader.setMeshoptDecoder(MeshoptDecoder);
  }
  loader.parseAsync(bytes,'').then(async ({scene:model})=>{
@@ -5841,12 +5842,19 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
         await window.emcPaintBefore3D();
         const response = await fetch(modelPath, {signal:request.signal});
         if (!response.ok) throw Error('Modelo indisponível.');
+        const decoder = baby ? null : import('./assets/vendor/meshopt_decoder.js?v=2');
+        const [bytes, decoderModule] = await Promise.all([response.arrayBuffer(), decoder]);
+        if (request.signal.aborted) return;
+        note.textContent = 'Preparando a visualização 3D…';
+        await window.emcPaintBefore3D();
+        if (request.signal.aborted) return;
         const loader = new window.__emc3d.aa();
-        if (id !== vilaId) {
-          const {MeshoptDecoder} = await import('./assets/vendor/meshopt_decoder.js');
+        if (decoderModule) {
+          const {MeshoptDecoder} = decoderModule;
+          MeshoptDecoder.enableBackgroundDecoding();
           loader.setMeshoptDecoder(MeshoptDecoder);
         }
-        const {scene} = await loader.parseAsync(await response.arrayBuffer(), '');
+        const {scene} = await loader.parseAsync(bytes, '');
         try {
           if (!request.signal.aborted && entry.needsBranding) await brandInformationBoard(scene);
         } catch (error) {
