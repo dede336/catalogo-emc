@@ -27,6 +27,14 @@ function readPassword() {
 
 function addAccountNavigation(data) {
   const html = gunzipSync(data).toString('utf8');
+  const backLink = /<a\b((?:[^<>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a\s*>/gi;
+  const href = /\s+href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
+  const replaced = html.replace(backLink,(link,attributes,content)=>{
+    const label = content.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ');
+    if (!href.test(attributes) || !/voltar\s+ao\s+space\s+power\s+jump/i.test(label)) return link;
+    return '<a'+attributes.replace(href,' href="/conta"')+'>← Minha conta</a>';
+  });
+  if (replaced!==html) return gzipSync(replaced);
   const nav = '<nav class="emc-checklist-account" aria-label="Conta" style="display:flex;justify-content:flex-end;padding:.65rem 1rem">' +
     '<a href="/conta" style="display:inline-block;padding:.6rem .85rem;border-radius:.5rem;background:#263c49;color:#fff;font:600 1rem system-ui,sans-serif;text-decoration:none">Minha conta</a></nav>';
   const body = /<body\b(?:[^<>"']|"[^"]*"|'[^']*')*>/i;
