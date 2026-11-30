@@ -34,7 +34,6 @@ const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=u
 const sharedRequest=createShareHandler({root,password,authorized});
 const spaceChecklistRequest=createSpaceChecklistHandler({accountRole:req=>accounts.session(req)?.role});
 const publicPages = new Map([
- ['/', 'entrada.html'],
  ['/emc', 'index.html'],
  ['/conta', 'conta.html'],
  ['/index.html', 'index.html'],
@@ -51,8 +50,14 @@ const server=http.createServer(async(req,res)=>{
  if(pathname==='/health'){res.writeHead(200,{'Content-Type':'application/json'}).end('{"ok":true}');return}
  if(await accounts.handle(req,res,pathname))return;
  if(await serveCatalogModel(req,res,pathname))return;
- if((pathname==='/emc'||pathname==='/index.html') && accounts.session(req)?.role==='space'){
-  res.writeHead(303,{'Location':'/space-jump/checklist','Cache-Control':'no-store'}).end();return
+ if((req.method==='GET'||req.method==='HEAD') && (pathname==='/'||pathname==='/entrada.html')){
+  res.writeHead(303,{'Location':'/conta','Cache-Control':'no-store'}).end();return
+ }
+ if((req.method==='GET'||req.method==='HEAD') && ['/emc','/emc/','/index.html'].includes(pathname)){
+  const role=accounts.session(req)?.role;
+  if(role!=='emc' && role!=='admin'){
+   res.writeHead(303,{'Location':role==='space'?'/space-jump/checklist':'/conta','Cache-Control':'no-store'}).end();return
+  }
  }
  if(await sharedRequest(req,res,pathname))return;
  if(await spaceChecklistRequest(req,res,pathname))return;
