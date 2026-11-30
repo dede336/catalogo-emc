@@ -89,7 +89,7 @@ function modelSource(html, model) {
     if (!listing) return null;
     const entry = JSON.parse(listing)[id];
     if (!entry) return null;
-    const dimensions = entry.width && entry.depth ? [entry.width, null, entry.depth] : null;
+    const dimensions = [entry.width ?? null, null, entry.depth ?? null];
     return {file:'assets/exterior/'+id+'.glb', exterior:true, dimensions, needsBranding:entry.needsBranding};
   }
   const tag = id => html.match(new RegExp('<script id="'+id+'"[^>]*>'))?.[0];
