@@ -304,7 +304,14 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
     }
     return true;
   }
-  return {session,handle,diversosAccess};
+  async function salesName(current) {
+    if (current.role==='admin') return 'Admin';
+    const {accounts} = await load();
+    const seller = accounts.find(a=>a.id===current.id && a.active && a.affiliation==='emc');
+    return seller ? seller.fullName || seller.username : null;
+  }
+
+  return {session,handle,diversosAccess,salesName};
 }
 
 module.exports = {createCatalogAccounts};

@@ -4,11 +4,13 @@ const {pipeline}=require('node:stream');
 const {createGzip,createBrotliDecompress}=require('node:zlib');
 const {createShareHandler,modelSource,readModel,locateAsset}=require('./share.cjs');
 const {createCatalogAccounts}=require('./accounts.cjs');
+const {createSalesHandler}=require('./sales.cjs');
 const {productForAsset,productForModel}=require('./diversos.cjs');
 const {createSpaceChecklistHandler}=require('./space-checklist.cjs');
 const root=path.join(__dirname,'public');
 const password=process.env.CATALOG_PASSWORD;if(!password)throw Error('Configure CATALOG_PASSWORD no ambiente do servidor.');
 const accounts=createCatalogAccounts({password});
+const salesRequest=createSalesHandler({root,accounts});
 function authorized(req){
  const role=accounts.session(req)?.role;
  return role==='admin'||role==='emc';
@@ -59,6 +61,7 @@ const server=http.createServer(async(req,res)=>{
  let url,pathname;try{url=new URL(req.url,'http://localhost');pathname=path.posix.normalize(decodeURIComponent(url.pathname))}catch{res.writeHead(400).end();return}
  if(pathname==='/health'){res.writeHead(200,{'Content-Type':'application/json'}).end('{"ok":true}');return}
  if(await accounts.handle(req,res,pathname))return;
+ if(await salesRequest(req,res,pathname))return;
  if(await serveCatalogModel(req,res,pathname))return;
  if((req.method==='GET'||req.method==='HEAD') && (pathname==='/'||pathname==='/entrada.html')){
   res.writeHead(303,{'Location':'/conta','Cache-Control':'no-store'}).end();return

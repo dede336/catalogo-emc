@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vendas | Catálogo EMC</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#eef6f8;background:#102331;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}main{width:min(56rem,100%);margin:auto;padding:clamp(1rem,4vw,2rem)}
+a{color:inherit}nav,.actions,.sale-head{display:flex;gap:.65rem;align-items:center;flex-wrap:wrap}
+nav,.sale-head{justify-content:space-between}h1,h2{margin:.5rem 0 1rem}
+section{background:#263c49;padding:clamp(1rem,4vw,1.6rem);border-radius:.85rem;margin:1rem 0}
+form,label,.lines{display:grid;gap:.6rem}
+input,select,button{font:inherit;border-radius:.5rem;min-height:44px;padding:.55rem .7rem}
+input,select{min-width:0;width:100%;background:#152833;color:inherit;border:1px solid #8ba0ad}
+button{background:#b5f32a;color:#152131;border:0;font-weight:650;cursor:pointer}
+button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
+.actions>label{flex:1 1 15rem}.actions>.quantity{flex:0 1 7rem}.actions{align-items:end}
+.actions .description{flex:1 1 12rem}.total{text-align:right;font-weight:700}
+.lines{list-style:none;padding:0;margin:0}.lines li,.sale{padding:.7rem 0;border-bottom:1px solid #506a78}
+.sale p{margin:.4rem 0;overflow-wrap:anywhere}
+.badge{border-radius:1rem;background:#fce29b;color:#322613;padding:.25rem .65rem;font-weight:650}
+.badge.approved{background:#c7edbe;color:#14392c}
+[role="status"]{min-height:1.25rem}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Navegação"><a href="/emc">← Catálogo EMC</a><a href="/conta">Minha conta</a></nav>
+<h1>Vendas EMC</h1>
+<section aria-labelledby="newSaleTitle">
+  <h2 id="newSaleTitle">Nova venda</h2>
+  <form id="saleForm">
+    <label>Cliente <input id="customer" required maxlength="150" placeholder="Nome ou razão social"></label>
+    <div class="actions">
+      <label>Modelo <select id="product" disabled><option value="">Carregando modelos…</option></select></label>
+      <label class="quantity">Quantidade <input id="quantity" type="number" min="1" max="999" step="1" value="1"></label>
+      <button id="add" class="secondary" type="button" disabled>Adicionar</button>
+    </div>
+    <ul class="lines" id="lines"></ul>
+    <div class="total" id="total">Total R$ 0,00</div>
+    <button id="send" type="submit" disabled>Enviar para aprovação</button>
+  </form>
+  <p id="formStatus" role="status"></p>
+</section>
+<section aria-labelledby="historyTitle">
+  <div class="sale-head">
+    <h2 id="historyTitle">Minhas vendas</h2>
+    <button id="reload" class="secondary" type="button">Atualizar histórico</button>
+  </div>
+  <p id="historyStatus" role="status"></p>
+  <div id="history"></div>
+</section>
+</main>
+<script>
+(() => {
+  const get = id => document.getElementById(id);
+  const money = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
+  const date = value => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(value));
+  const products = new Map(), lines = new Map();
+  const formStatus=get('formStatus'), historyStatus=get('historyStatus');
+  let requestId, sending=false, version=0;
+
+  async function api(path,body) {
+    const options={cache:'no-store',credentials:'same-origin'};
+    if (body!==undefined) Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const response=await fetch(path,options);
+    const result=await response.json();
+    if (!response.ok) throw Error(result.message||'Não foi possível concluir a operação.');
+    return result;
+  }
+
+  function node(tag,text,className) {
+    const el=document.createElement(tag);
+    if (text) el.textContent=text;
+    if (className) el.className=className;
+    return el;
+  }
+
+  function showLines() {
+    const list=get('lines');
+    list.replaceChildren();
+    let total=0;
+    for (const [id,quantity] of lines) {
+      const product=products.get(id);
+      total+=quantity*product.priceCents;
+      const row=node('li','','actions');
+      const label=node('label','Qtd.','quantity'), input=node('input');
+      Object.assign(input,{type:'number',min:'1',max:'999',step:'1',value:quantity,disabled:sending});
+      input.setAttribute('aria-label','Quantidade de '+product.name);
+      input.oninput=()=>{
+        const n=Number(input.value);
+        input.setCustomValidity(Number.isInteger(n)&&n>=1&&n<=999?'':'Informe uma quantidade entre 1 e 999.');
+        if (input.validity.valid) lines.set(id,n);
+      };
+      input.onchange=()=>{if (input.validity.valid) showLines();};
+      label.append(input);
+      const remove=node('button','Remover','secondary');
+      remove.type='button';remove.disabled=sending;
+      remove.setAttribute('aria-label','Remover '+product.name);
+      remove.onclick=()=>{lines.delete(id);showLines();};
+      row.append(node('span',product.name+' · '+money(product.priceCents)+' cada','description'),label,
+        node('span',money(quantity*product.priceCents)),remove);
+      list.append(row);
+    }
+    get('total').textContent='Total '+money(total);
+    get('send').disabled=sending||!lines.size;
+    get('add').disabled=sending||!products.size;
+    get('customer').readOnly=sending;
+  }
+
+  get('add').onclick=()=>{
+    const id=get('product').value, amount=get('quantity'), n=Number(amount.value);
+    if (!products.has(id)) {get('product').focus();return;}
+    if (!amount.reportValidity()||!Number.isInteger(n)||n<1) return;
+    if (lines.has(id)) {formStatus.textContent='Esse modelo já está na venda. Altere a quantidade na lista.';return;}
+    if (lines.size>=40) {formStatus.textContent='A venda já tem 40 modelos.';return;}
+    lines.set(id,n);formStatus.textContent='';get('product').value='';amount.value=1;showLines();
+  };
+
+  get('saleForm').onsubmit=async event=>{
+    event.preventDefault();
+    if (sending||!lines.size) return;
+    sending=true;showLines();formStatus.textContent='Enviando…';
+    try {
+      requestId??=crypto.randomUUID();
+      const record=await api('/api/sales',{requestId,customer:get('customer').value,
+        items:[...lines].map(([productId,quantity])=>({productId,quantity}))});
+      requestId=undefined;lines.clear();get('saleForm').reset();
+      formStatus.textContent='Venda #'+record.number+' enviada para aprovação.';
+      await loadHistory();
+    } catch (error) {formStatus.textContent=error.message;}
+    finally {sending=false;showLines();}
+  };
+
+  function saleCard(sale,admin) {
+    const card=node('article','','sale'), head=node('div','','sale-head');
+    const approved=sale.status==='approved';
+    head.append(node('strong','#'+sale.number+' · '+sale.customer),
+      node('span',approved?'Aprovada':'Pendente','badge'+(approved?' approved':'')));
+    card.append(head,node('p',(admin?'Vendedor: '+sale.sellerName+' · ':'')+'Enviada em '+date(sale.createdAt)));
+    const items=node('ul');
+    for (const item of sale.items) items.append(node('li',item.quantity+' × '+item.name+' · '+money(item.totalCents)));
+    card.append(items,node('strong','Total '+money(sale.totalCents)));
+    if (sale.approvedAt) card.append(node('p','Aprovada em '+date(sale.approvedAt)));
+    else if (admin) {
+      const row=node('div','','actions'), button=node('button','Aprovar venda');
+      button.type='button';
+      button.onclick=async()=>{
+        if (!window.confirm('Aprovar a venda #'+sale.number+' no valor de '+money(sale.totalCents)+'?')) return;
+        button.disabled=true;
+        try {await api('/api/sales/'+sale.id+'/approve',{});await loadHistory();}
+        catch (error){historyStatus.textContent=error.message;button.disabled=false;}
+      };
+      row.append(button);card.append(row);
+    }
+    return card;
+  }
+
+  async function loadHistory() {
+    const current=++version;
+    historyStatus.textContent='Carregando histórico…';
+    try {
+      const {role,sales}=await api('/api/sales');
+      if (current!==version) return;
+      const admin=role==='admin';
+      get('historyTitle').textContent=admin?'Vendas e aprovações':'Minhas vendas';
+      get('history').replaceChildren(...sales.map(sale=>saleCard(sale,admin)));
+      historyStatus.textContent=sales.length?'':'Nenhuma venda registrada.';
+    } catch (error) {if (current===version) historyStatus.textContent=error.message;}
+  }
+
+  get('reload').onclick=loadHistory;
+  api('/api/sales/products').then(({products:entries})=>{
+    const select=get('product');
+    select.replaceChildren(new Option('Selecione o modelo',''));
+    for (const product of entries) {
+      products.set(product.id,product);
+      select.append(new Option(product.name+' · '+money(product.priceCents),product.id));
+    }
+    select.disabled=!entries.length;showLines();
+  }).catch(error=>{formStatus.textContent=error.message;});
+  loadHistory();
+})();
+</script>
+</body>
+</html>
