@@ -273,7 +273,8 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   function saleCard(sale,admin) {
     const card=node('article','','sale'), head=node('div','','sale-head');
     const approved=sale.status==='approved', quote=sale.kind==='quote';
-    head.append(node('strong','#'+sale.number+' · '+sale.customer),
+    const reference=(quote?'Orçamento nº ':'Venda nº ')+sale.number;
+    head.append(node('strong',reference+' · '+sale.customer),
       node('span',quote?'Orçamento':approved?'Aprovada':'Em análise','badge'+(quote?' quote':approved?' approved':'')));
     card.append(head,node('p',(admin?'Vendedor: '+sale.sellerName+' · ':'')+'Enviada em '+date(sale.createdAt)));
     const items=node('ul');
@@ -301,7 +302,7 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
       const row=node('div','','actions'), button=node('button','Aprovar venda');
       button.type='button';
       button.onclick=async()=>{
-        if (!window.confirm('Aprovar a venda #'+sale.number+' no valor de '+money(sale.totalCents)+'?')) return;
+        if (!window.confirm('Aprovar a venda nº '+sale.number+' no valor de '+money(sale.totalCents)+'?')) return;
         button.disabled=true;
         try {await api('/api/sales/'+sale.id+'/approve',{});await loadHistory();}
         catch (error){historyStatus.textContent=error.message;button.disabled=false;}

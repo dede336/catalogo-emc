@@ -45,7 +45,16 @@ async function readJson(req) {
   } catch {fail(400,'Dados da venda inválidos.');}
 }
 
-function catalogProducts(html,access) {
+function cardImages(card) {
+  const image=card.match(/<img\b[^>]*>/i)?.[0] || '';
+  const attribute=name=>image.match(new RegExp('\\s'+name+'="([^"]+)"','i'))?.[1];
+  const first=attribute('data-emc-src') || attribute('src');
+  const second=attribute('data-alternate') || attribute('data-lote-alt');
+  const assets= /^\/?assets\/(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.(?:png|webp|jpe?g)$/i;
+  return [...new Set([first,second].filter(value=>value && assets.test(value)))].map(value=>'/'+value.replace(/^\//,''));
+}
+
+function catalogProducts(html,access,{includeImages=false}={}) {
   const products=new Map();
   const patterns=[
     [/\bid="abrirModelo(\d+)"/,'play-','Playground Modelo '],
@@ -56,16 +65,17 @@ function catalogProducts(html,access) {
     const amount=card.match(/class="emc-card-price">R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})<\/span>/)?.[1];
     if (!amount) continue;
     const priceCents=Number(amount.replace(/[.,]/g,''));
+    const productDetails=includeImages?{priceCents,images:cardImages(card)}:{priceCents};
     for (const [pattern,prefix,label] of patterns) {
       const number=attributes.match(pattern)?.[1];
-      if (number) products.set(prefix+number,{id:prefix+number,name:label+number,priceCents});
+      if (number) products.set(prefix+number,{id:prefix+number,name:label+number,...productDetails});
     }
     if (/\bid="abrirCama2m"/.test(attributes)) {
-      products.set('cama-2m',{id:'cama-2m',name:'Cama elástica 2 m',priceCents});
+      products.set('cama-2m',{id:'cama-2m',name:'Cama elástica 2 m',...productDetails});
     }
     if (/\bdata-diversos-product="playground-baby"/.test(attributes) &&
         (access.admin || access.products.includes('playground-baby'))) {
-      products.set('diversos-playground-baby',{id:'diversos-playground-baby',name:'Playground Baby',priceCents});
+      products.set('diversos-playground-baby',{id:'diversos-playground-baby',name:'Playground Baby',...productDetails});
     }
   }
   return products;
@@ -109,9 +119,9 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
     });
   }
 
-  async function allowedProducts(req) {
+  async function allowedProducts(req,options) {
     const [html,access]=await Promise.all([fs.readFile(path.join(root,'index.html'),'utf8'),accounts.diversosAccess(req)]);
-    return catalogProducts(html,access);
+    return catalogProducts(html,access,options);
   }
 
   async function create(req,res,current) {
@@ -190,7 +200,8 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
         const sale=(await load()).find(item=>item.id===quote[1] && item.kind==='quote' &&
           (current.role==='admin'||item.sellerId===current.id));
         if(!sale)fail(404,'Orçamento não encontrado.');
-        const html=quotePage(await documents.publicSale(sale));
+        const [record,products]=await Promise.all([documents.publicSale(sale),allowedProducts(req,{includeImages:true})]);
+        const html=quotePage(record,products);
         res.writeHead(200,{...noStore,'Content-Type':'text/html; charset=utf-8'}).end(req.method==='HEAD'?undefined:html);
       } else if (pathname==='/api/sales/products' && req.method==='GET') {
         send(res,200,{products:[...(await allowedProducts(req)).values()]});
