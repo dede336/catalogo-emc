@@ -192,8 +192,8 @@ function registerFinishedProducts(items) {
 }
 
 function itemSummary(item) {
-  const {id, name, code, registrationCode, category, unit, balance, catalogGroup, unitPriceCents} = item;
-  return {id, name, code, registrationCode, category, unit, balance, catalogGroup, unitPriceCents,
+  const {id, name, code, registrationCode, category, unit, balance, catalogGroup, unitPriceCents, catalogPriceCents} = item;
+  return {id, name, code, registrationCode, category, unit, balance, catalogGroup, unitPriceCents, catalogPriceCents,
     ...itemAvailability(item)};
 }
 
@@ -210,9 +210,10 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
         const group = id => catalogOrder.indexOf(id.split('-')[0]);
         return group(a.id) - group(b.id) || a.id.localeCompare(b.id, 'pt-BR', {numeric: true});
       });
-      return new Map(ordered.map(({id, name}) => {
+      return new Map(ordered.map(({id, name, priceCents}) => {
         const catalogGroup = id === 'cama-2m' ? 'play' : id.split('-')[0];
-        return [id, {id, name, code: id.toUpperCase(), category: 'acabado', unit: 'un', catalogGroup}];
+        return [id, {id, name, code: id.toUpperCase(), category: 'acabado', unit: 'un',
+          catalogGroup, catalogPriceCents: priceCents}];
       }));
     }).catch(error => {
       catalog = undefined;
@@ -243,7 +244,8 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
       await fs.mkdir(directory, {recursive: true, mode: 0o700});
       const temporary = file + '.' + randomUUID() + '.tmp';
       try {
-        await fs.writeFile(temporary, JSON.stringify(items), {flag: 'wx', mode: 0o600});
+        const stored = items.map(({catalogPriceCents, ...item}) => item);
+        await fs.writeFile(temporary, JSON.stringify(stored), {flag: 'wx', mode: 0o600});
         await fs.rename(temporary, file);
       } finally {
         await fs.rm(temporary, {force: true}).catch(() => {});

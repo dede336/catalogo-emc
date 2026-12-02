@@ -56,6 +56,10 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
   <a id="inventoryLink" class="button" href="/estoque" hidden>Estoque</a>
   <button id="logout" class="secondary" type="button">Sair</button>
 </div>
+<nav id="inventoryShortcuts" class="actions" aria-label="Cadastros do estoque" hidden>
+  <a class="button secondary" href="/estoque?cadastro=materia-prima">Cadastrar matéria-prima</a>
+  <a class="button secondary" href="/estoque?cadastro=semiacabado">Cadastrar produto semiacabado</a>
+</nav>
 <section id="administration" hidden>
   <h2>Contas e liberações</h2>
   <section class="row" id="diversosGrant" aria-labelledby="diversosGrantTitle">
@@ -154,7 +158,7 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
     get('emcLink').hidden = role==='space';
     get('spaceLink').hidden = role==='emc';
     get('salesLink').hidden = role==='space';
-    get('inventoryLink').hidden = role!=='admin';
+    get('inventoryLink').hidden = get('inventoryShortcuts').hidden = role!=='admin';
     get('administration').hidden = role!=='admin';
     if (role==='admin') refresh();
   }

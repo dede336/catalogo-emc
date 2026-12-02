@@ -16,6 +16,9 @@
   h3{font-size:1.12rem;margin:0}
   section{background:var(--panel);border-radius:.9rem;padding:clamp(1rem,3vw,1.6rem);margin-top:1rem}
   .heading{display:flex;gap:.75rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .category-tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem;padding-bottom:.7rem;border-bottom:1px solid var(--line)}
+  .category-tabs button{background:var(--field);color:var(--text);border-color:var(--line)}
+  .category-tabs button[aria-selected="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
   .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.8rem;margin-top:.9rem}
   label{display:grid;gap:.3rem;font-weight:600;min-width:0}
   input,select,button{font:inherit;border-radius:.5rem;min-height:2.75rem;padding:.48rem .7rem}
@@ -63,6 +66,11 @@
         <button id="toggleItem" type="button" aria-controls="itemForm" aria-expanded="false">Adicionar produto</button>
       </div>
     </div>
+    <div id="categoryTabs" class="category-tabs" role="tablist" aria-label="Tipos de produto">
+      <button id="rawTab" type="button" role="tab" aria-selected="true" aria-controls="categoryPanel" data-category="materia-prima">Matéria-prima</button>
+      <button id="semiTab" type="button" role="tab" aria-selected="false" aria-controls="categoryPanel" data-category="semiacabado" tabindex="-1">Produtos semiacabados</button>
+      <button id="finishedTab" type="button" role="tab" aria-selected="false" aria-controls="categoryPanel" data-category="acabado" tabindex="-1">Produtos acabados</button>
+    </div>
     <form id="itemForm" hidden>
       <div class="fields">
         <label>Nome do item<input name="name" maxlength="120" required></label>
@@ -92,13 +100,14 @@
       <button type="submit">Salvar produto</button>
       <p id="itemStatus" class="status" role="status"></p>
     </form>
-    <div class="fields">
-      <label>Buscar item<input id="search" type="search" placeholder="Nome, registro ou código"></label>
-      <label>Categoria<select id="category"><option value="">Todas as categorias</option></select></label>
-      <label>Catálogo<select id="catalogFilter"><option value="">Todos os itens</option></select></label>
+    <div id="categoryPanel" role="tabpanel" aria-labelledby="rawTab">
+      <div class="fields">
+        <label>Buscar item<input id="search" type="search" placeholder="Nome, registro ou código"></label>
+        <label id="catalogField" hidden>Catálogo<select id="catalogFilter"><option value="">Todos os itens</option></select></label>
+      </div>
+      <p id="listStatus" class="status" role="status">Carregando estoque…</p>
+      <ul id="items" class="items"></ul>
     </div>
-    <p id="listStatus" class="status" role="status">Carregando estoque…</p>
-    <ul id="items" class="items"></ul>
   </section>
 
   <section id="itemDetails" aria-labelledby="detailTitle" hidden>
@@ -110,9 +119,10 @@
     <p id="detailBalance" class="balance"></p>
     <p id="orderNote" class="status" hidden>Sob encomenda. A produção acompanha a venda.</p>
     <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem</p>
+    <p id="catalogPrice" class="price" hidden></p>
     <form id="priceForm" class="price-form">
       <div class="fields">
-        <label>Preço unitário em R$<input name="unitPrice" inputmode="decimal" maxlength="20"></label>
+        <label><span id="priceLabel">Preço unitário em R$</span><input name="unitPrice" inputmode="decimal" maxlength="20"></label>
         <button type="submit" class="secondary">Salvar preço</button>
       </div>
       <p id="priceStatus" class="status" role="status"></p>
@@ -177,7 +187,9 @@
   const componentRows = get('componentRows');
   const addComponent = get('addComponent');
   const compositionStatus = get('compositionStatus');
-  const filter = get('category');
+  const tabs = [...get('categoryTabs').querySelectorAll('[role="tab"]')];
+  let activeCategory = 'materia-prima';
+  let inventoryLoading = true;
   const search = get('search');
   const toggleItem = get('toggleItem');
   const detailTitle = get('detailTitle');
@@ -189,7 +201,6 @@
   let eligibleComponents = [];
 
   for (const [value, label] of categories) {
-    filter.add(new Option(label, value));
     itemForm.elements.category.add(new Option(label, value));
   }
 
@@ -239,9 +250,10 @@
 
   function renderList() {
     const query = normalize(search.value);
+    const group = activeCategory === 'acabado' ? catalogFilter.value : '';
     const visible = [...items.values()]
-      .filter(item => (!filter.value || item.category === filter.value) &&
-        (!catalogFilter.value || (item.external ? 'ext' : item.catalogGroup) === catalogFilter.value) &&
+      .filter(item => item.category === activeCategory &&
+        (!group || (item.external ? 'ext' : item.catalogGroup) === group) &&
         matchesItem(item, query))
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     get('items').replaceChildren(...visible.map(item => {
@@ -259,7 +271,9 @@
       const stock = item.tracksStock ? amount(item.balance, item.unit) :
         item.madeToOrder ? 'Sob encomenda' : 'Sem controle de estoque';
       actions.append(element('span', stock, item.tracksStock ? 'balance' : 'price'));
-      if (item.unitPriceCents != null) {
+      if (item.catalogPriceCents != null) {
+        actions.append(element('span', 'Venda: ' + money.format(item.catalogPriceCents / 100), 'price'));
+      } else if (item.unitPriceCents != null) {
         actions.append(element('span', money.format(item.unitPriceCents / 100) + ' / ' + item.unit, 'price'));
       }
       if (item.tracksStock) {
@@ -273,8 +287,9 @@
       row.append(description, actions);
       return row;
     }));
-    const filtering = filter.value || catalogFilter.value || query;
-    listStatus.textContent = visible.length ? '' : filtering ? 'Nenhum item encontrado.' : 'Nenhum item cadastrado.';
+    if (!inventoryLoading) {
+      listStatus.textContent = visible.length ? '' : group || query ? 'Nenhum item encontrado.' : 'Nenhum item cadastrado nesta aba.';
+    }
   }
 
   function updateMovementFields() {
@@ -301,6 +316,11 @@
 
   function renderDetail(item) {
     detailTitle.textContent = item.name;
+    const catalogPrice = get('catalogPrice');
+    catalogPrice.hidden = item.catalogPriceCents == null;
+    catalogPrice.textContent = item.catalogPriceCents == null ? ''
+      : 'Preço de venda do catálogo: ' + money.format(item.catalogPriceCents / 100);
+    get('priceLabel').textContent = item.catalogGroup ? 'Preço unitário interno em R$' : 'Preço unitário em R$';
     get('assemblyNote').hidden = !item.external;
     const registration = get('registrationCode');
     registration.hidden = !item.registrationCode;
@@ -425,13 +445,42 @@
     }
   }
 
-  get('closeDetail').onclick = () => {
+  function closeDetail() {
     detailRequest++;
     selectedId = null;
     get('itemDetails').hidden = true;
+  }
+
+  get('closeDetail').onclick = () => {
+    closeDetail();
     search.focus();
   };
-  search.oninput = filter.onchange = catalogFilter.onchange = renderList;
+  search.oninput = catalogFilter.onchange = renderList;
+
+  function selectCategory(category) {
+    if (activeCategory !== category) closeDetail();
+    activeCategory = category;
+    for (const tab of tabs) {
+      const selected = tab.dataset.category === category;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected) get('categoryPanel').setAttribute('aria-labelledby', tab.id);
+    }
+    get('catalogField').hidden = category !== 'acabado';
+    renderList();
+  }
+
+  for (const [index, tab] of tabs.entries()) {
+    tab.onclick = () => selectCategory(tab.dataset.category);
+    tab.onkeydown = event => {
+      const next = {ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        Home: 0, End: tabs.length - 1}[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectCategory(tabs[next].dataset.category);
+      tabs[next].focus();
+    };
+  }
 
   function showItemForm(open, category = '') {
     itemForm.hidden = !open;
@@ -444,9 +493,19 @@
     }
   }
 
-  toggleItem.onclick = () => showItemForm(itemForm.hidden, filter.value);
-  get('addRawMaterial').onclick = () => showItemForm(true, 'materia-prima');
-  get('addSemiFinished').onclick = () => showItemForm(true, 'semiacabado');
+  function openCategoryForm(category) {
+    selectCategory(category);
+    showItemForm(true, category);
+  }
+
+  toggleItem.onclick = () => showItemForm(itemForm.hidden, activeCategory);
+  get('addRawMaterial').onclick = () => openCategoryForm('materia-prima');
+  get('addSemiFinished').onclick = () => openCategoryForm('semiacabado');
+
+  const requestedCategory = new URLSearchParams(location.search).get('cadastro');
+  if (requestedCategory === 'materia-prima' || requestedCategory === 'semiacabado') {
+    openCategoryForm(requestedCategory);
+  }
 
   function submit(form, status, save) {
     form.onsubmit = async event => {
@@ -474,10 +533,9 @@
     updateInitialQuantityMode();
     updateItemFields();
     if (!matchesItem(item, normalize(search.value))) search.value = '';
-    if (filter.value) filter.value = item.category;
     catalogFilter.value = '';
     get('itemStatus').textContent = 'Produto cadastrado.';
-    renderList();
+    selectCategory(item.category);
     if (item.category !== 'materia-prima') await openDetail(item.id);
   });
 
@@ -520,6 +578,7 @@
 
   const inventoryReady = request().then(data => {
     for (const item of data.items) if (!items.has(item.id)) items.set(item.id, item);
+    inventoryLoading = false;
     renderList();
   }).catch(error => { listStatus.textContent = error.message; });
 </script>
