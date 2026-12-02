@@ -9,7 +9,13 @@
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;padding:1rem}
 main{width:min(100%,37rem);margin:auto}
-.card{background:#263c49;border-radius:1rem;padding:clamp(1rem,5vw,2rem)}h1{margin-top:.65rem;text-align:center}
+main[data-role="admin"]{width:min(100%,62rem);margin:1rem auto}
+.card{background:#263c49;border-radius:1rem;padding:clamp(1rem,4vw,2rem)}
+.account-header h1{margin:.3rem 0 1rem;text-align:center}
+main[data-role] .account-header{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+main[data-role] .account-header h1{margin:0;text-align:left;font-size:clamp(1.5rem,4vw,2rem)}
+.account-header #logout{flex:none}
+#status:empty{display:none}
 form,label{display:grid;gap:.45rem}form,.form-fields{display:grid;gap:.9rem}
 input,select,button,a.button{font:inherit;border-radius:.5rem;padding:.65rem .8rem;min-height:44px}
 input,select{width:100%;border:1px solid #8093a0;background:#152833;color:#fff}
@@ -17,11 +23,39 @@ button,a.button{background:#b5f32a;color:#152131;border:0;font-weight:650;cursor
 button:disabled{opacity:.6;cursor:wait}button.secondary,a.secondary{background:#dce7ed}
 .actions{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center;justify-content:center;margin-top:1rem}
 .field{display:flex;gap:.35rem}.field input{min-width:0}
-#administration h2{text-align:center}#refresh{display:block;margin-inline:auto}
-a{color:#eef9fe}#status{min-height:1.5rem;text-align:center}.row{border-top:1px solid #728999;padding:1rem 0}
+a{color:#eef9fe}
+#status{min-height:1.5rem;text-align:center}
+.quick-links{display:grid;grid-auto-rows:1fr;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.65rem;margin-top:1.2rem}
+main[data-role="admin"] .quick-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+.quick-links a.button,.stock-links a.button{display:flex;align-items:center;justify-content:center;gap:.55rem;text-align:center;line-height:1.3}
+.quick-links a.button{min-height:3.5rem;background:#152833;color:#f2f6fa;border:1px solid #8093a0}
+.quick-links a.button:hover,.quick-links a.button:focus-visible{border-color:#b5f32a}
+.account-area img{width:clamp(2.5rem,8vw,4rem);height:1.9rem;object-fit:contain;flex:none}
+.stock-shortcuts{margin-top:1.1rem;padding:1rem;background:#203541;border-radius:.65rem}
+.stock-shortcuts h2{margin:0 0 .65rem;font-size:1rem}
+.stock-links,.admin-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+#administration{margin-top:1.5rem;padding-top:1.15rem;border-top:1px solid #728999}
+#administration h2{margin:0 0 .85rem;font-size:1.3rem}
+.admin-tools{align-items:stretch}
+.admin-panel{background:#203541;border:1px solid #536d7d;border-radius:.65rem;padding:1rem;min-width:0}
+.admin-panel h3,.accounts-header h3{margin:0;font-size:1.05rem}
+.admin-panel label{margin:.8rem 0 0}
+.admin-panel p{margin:.65rem 0 0}
+.admin-panel #generateInvite{margin-top:.65rem}
+#inviteOutput{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem;margin-top:.65rem}
+#inviteCode{min-width:0}
+.accounts-list{margin-top:1.25rem}
+.accounts-header{display:flex;align-items:center;justify-content:space-between;gap:.65rem;flex-wrap:wrap;margin-bottom:.65rem}
+.row{border-top:1px solid #728999;padding:1rem 0}
 .row p{margin:.35rem 0;overflow-wrap:anywhere}.row label{margin:.55rem 0}
-a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#152833;color:#fff;border:1px solid #8093a0}
-.account-area img{width:4rem;height:1.9rem;object-fit:contain}
+@media(min-width:58rem){main[data-role="admin"] .quick-links{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:43rem){.admin-tools{grid-template-columns:1fr}}
+@media(max-width:31rem){
+  main[data-role="admin"]{margin:0 auto}
+  .quick-links .account-area{flex-direction:column;gap:.3rem}
+  .stock-links{grid-template-columns:1fr}
+  #inviteOutput{grid-template-columns:1fr}
+}
 .diversos-access{display:grid;gap:.5rem;margin:.8rem 0 0;padding:.75rem;border:1px solid #728999;border-radius:.5rem}
 .diversos-access label{display:flex;align-items:center;gap:.45rem;margin:0}
 .diversos-access input{width:auto;min-height:auto}
@@ -31,7 +65,10 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
 </head>
 <body><main>
 <section class="card">
-<h1 id="heading">Entrar</h1>
+<header class="account-header">
+  <h1 id="heading">Entrar</h1>
+  <button id="logout" class="secondary" type="button" hidden>Sair</button>
+</header>
 <p id="status" role="status" aria-live="polite"></p>
 <form id="accountForm">
  <div id="accountCredentials" class="form-fields">
@@ -49,43 +86,53 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
   <button id="submit" type="submit">Entrar</button>
   <button id="switchMode" class="secondary" type="button">Criar conta</button>
 </form>
-<div id="sessionActions" class="actions" hidden>
+<nav id="sessionActions" class="quick-links" aria-label="Atalhos da conta" hidden>
   <a id="emcLink" class="button account-area" href="/emc"><img src="/assets/f1ac55cd8529aafd7b72d878.png" alt="">Catálogo EMC</a>
   <a id="spaceLink" class="button account-area" href="/space-jump/checklist"><img src="/assets/space-power-jump-logo.png" alt="">Checklist Space</a>
   <a id="salesLink" class="button" href="/vendas">Vendas</a>
   <a id="inventoryLink" class="button" href="/estoque" hidden>Estoque</a>
-  <button id="logout" class="secondary" type="button">Sair</button>
-</div>
-<nav id="inventoryShortcuts" class="actions" aria-label="Cadastros do estoque" hidden>
-  <a class="button secondary" href="/estoque?cadastro=materia-prima">Cadastrar matéria-prima</a>
-  <a class="button secondary" href="/estoque?cadastro=semiacabado">Cadastrar produto semiacabado</a>
 </nav>
+<section id="inventoryShortcuts" class="stock-shortcuts" aria-labelledby="stockShortcutTitle" hidden>
+  <h2 id="stockShortcutTitle">Cadastros do estoque</h2>
+  <div class="stock-links">
+    <a class="button secondary" href="/estoque?cadastro=materia-prima">Cadastrar matéria-prima</a>
+    <a class="button secondary" href="/estoque?cadastro=semiacabado">Cadastrar produto semiacabado</a>
+  </div>
+</section>
 <section id="administration" hidden>
   <h2>Contas e liberações</h2>
-  <section class="row" id="diversosGrant" aria-labelledby="diversosGrantTitle">
-    <h3 id="diversosGrantTitle">Liberar modelos bloqueados</h3>
-    <label>Conta EMC
-      <select id="diversosAccount" disabled>
-        <option value="">Selecione uma conta</option>
-      </select>
-    </label>
-    <p id="diversosGrantStatus" role="status">Carregando contas…</p>
-    <div id="diversosGrantOptions"></div>
-  </section>
-  <div class="row">
-    <label>Vínculo do novo cadastro
-      <select id="inviteAffiliation">
-        <option value="">Selecione</option><option value="emc">EMC</option><option value="space">Space Power Jump</option>
-      </select>
-    </label>
-    <button id="generateInvite" type="button">Gerar código de cadastro</button>
-    <div class="actions" id="inviteOutput" hidden>
-      <input id="inviteCode" aria-label="Código de cadastro" readonly>
-      <button id="copyInvite" class="secondary" type="button">Copiar código</button>
-    </div>
+  <div class="admin-tools">
+    <section class="admin-panel" id="diversosGrant" aria-labelledby="diversosGrantTitle">
+      <h3 id="diversosGrantTitle">Liberar modelos bloqueados</h3>
+      <label>Conta EMC
+        <select id="diversosAccount" disabled>
+          <option value="">Selecione uma conta</option>
+        </select>
+      </label>
+      <p id="diversosGrantStatus" role="status">Carregando contas…</p>
+      <div id="diversosGrantOptions"></div>
+    </section>
+    <section class="admin-panel" aria-labelledby="inviteTitle">
+      <h3 id="inviteTitle">Novo cadastro</h3>
+      <label>Vínculo do novo cadastro
+        <select id="inviteAffiliation">
+          <option value="">Selecione</option><option value="emc">EMC</option><option value="space">Space Power Jump</option>
+        </select>
+      </label>
+      <button id="generateInvite" type="button">Gerar código de cadastro</button>
+      <div id="inviteOutput" hidden>
+        <input id="inviteCode" aria-label="Código de cadastro" readonly>
+        <button id="copyInvite" class="secondary" type="button">Copiar código</button>
+      </div>
+    </section>
   </div>
-  <button id="refresh" type="button" class="secondary">Atualizar lista</button>
-  <div id="accounts"></div>
+  <section class="accounts-list" aria-labelledby="accountsTitle">
+    <div class="accounts-header">
+      <h3 id="accountsTitle">Contas cadastradas</h3>
+      <button id="refresh" type="button" class="secondary">Atualizar lista</button>
+    </div>
+    <div id="accounts"></div>
+  </section>
 </section>
 </section>
 </main>
@@ -154,7 +201,8 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
   function showSession(role) {
     get('heading').textContent = role==='admin'?'Administração':'Minha conta';
     form.hidden = true;
-    get('sessionActions').hidden = false;
+    document.querySelector('main').dataset.role = role;
+    get('sessionActions').hidden = get('logout').hidden = false;
     get('emcLink').hidden = role==='space';
     get('spaceLink').hidden = role==='emc';
     get('salesLink').hidden = role==='space';
