@@ -26,19 +26,24 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
 .sale p{margin:.4rem 0;overflow-wrap:anywhere}
 .badge{border-radius:1rem;background:#fce29b;color:#322613;padding:.25rem .65rem;font-weight:650}
 .badge.approved{background:#c7edbe;color:#14392c}.badge.quote{background:#d8ebff;color:#19344e}
-.nav-button{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:.65rem 1.1rem;border:1px solid #8093a0;border-radius:.5rem;background:#152833;color:inherit;font-size:1.0625rem;font-weight:650;text-align:center;text-decoration:none}
+.nav-button{display:inline-flex;align-items:center;justify-content:center;min-height:64px;padding:.7rem 1.35rem;border:1px solid #a7b9c4;border-radius:.65rem;background:#203946;color:#f4f9fb;font-size:1.125rem;font-weight:700;line-height:1.2;text-align:center;text-decoration:none}
+.sales-navigation{align-items:stretch}
+.sales-navigation .nav-button{min-width:10rem}
 .nav-button:hover{border-color:#b5f32a}
 .nav-button:focus-visible{outline:2px solid #b5f32a;outline-offset:3px}
-.mode-links{justify-content:flex-start;margin:.75rem 0}
+.mode-links{display:grid;align-items:stretch;grid-template-columns:repeat(2,minmax(0,1fr));max-width:32rem;margin:.85rem 0}
 .mode-links [aria-current="page"]{border-color:#b5f32a;background:#b5f32a;color:#152131}
-@media(max-width:32rem){.nav-button{padding-inline:.75rem}.mode-links .nav-button{flex:1 1 8rem}}
+@media(max-width:32rem){
+  .nav-button{padding-inline:.55rem}
+  .sales-navigation .nav-button{min-width:0;flex:1 1 0}
+}
 [hidden]{display:none!important}
 [role="status"]{min-height:1.25rem}
 </style>
 </head>
 <body>
 <main>
-<nav aria-label="Navegação">
+<nav class="sales-navigation" aria-label="Navegação">
   <a class="nav-button" href="/emc">← Catálogo EMC</a>
   <a class="nav-button" href="/conta">Minha conta</a>
 </nav>
