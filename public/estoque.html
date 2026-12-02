@@ -56,8 +56,12 @@
 
   <section aria-labelledby="stockTitle">
     <div class="heading">
-      <h2 id="stockTitle">Itens em estoque</h2>
-      <button id="toggleItem" type="button" aria-controls="itemForm" aria-expanded="false">Adicionar produto</button>
+      <h2 id="stockTitle">Produtos e materiais</h2>
+      <div class="item-actions">
+        <button id="addRawMaterial" type="button" class="secondary" aria-controls="itemForm">Adicionar matéria-prima</button>
+        <button id="addSemiFinished" type="button" class="secondary" aria-controls="itemForm">Adicionar produto semiacabado</button>
+        <button id="toggleItem" type="button" aria-controls="itemForm" aria-expanded="false">Adicionar produto</button>
+      </div>
     </div>
     <form id="itemForm" hidden>
       <div class="fields">
@@ -96,7 +100,8 @@
       <button id="closeDetail" type="button" class="secondary">Fechar item</button>
     </div>
     <p id="detailBalance" class="balance"></p>
-    <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem</p>
+    <p id="orderNote" class="status" hidden>Sob encomenda. A produção acompanha a venda.</p>
+    <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem. Registre a entrada quando chegar.</p>
     <form id="priceForm" class="price-form">
       <div class="fields">
         <label>Preço unitário em R$<input name="unitPrice" inputmode="decimal" maxlength="20"></label>
@@ -127,9 +132,11 @@
       <button type="submit">Registrar movimentação</button>
     </form>
     <p id="movementStatus" class="status" role="status"></p>
-    <h3 class="history-title">Histórico de movimentações</h3>
-    <p id="historyEmpty" class="status">Nenhuma movimentação registrada.</p>
-    <ul id="movements" class="history"></ul>
+    <div id="movementHistory">
+      <h3 class="history-title">Histórico de movimentações</h3>
+      <p id="historyEmpty" class="status">Nenhuma movimentação registrada.</p>
+      <ul id="movements" class="history"></ul>
+    </div>
   </section>
 </main>
 <script>
@@ -208,15 +215,19 @@
       button.setAttribute('aria-label', 'Abrir ' + item.name);
       button.onclick = () => openDetail(item.id);
       const actions = element('div', '', 'item-actions');
-      actions.append(element('span', amount(item.balance, item.unit), 'balance'));
+      const stock = item.madeToOrder ? 'Sob encomenda' : amount(item.balance, item.unit);
+      actions.append(element('span', stock, 'balance'));
       if (item.unitPriceCents != null) {
         actions.append(element('span', money.format(item.unitPriceCents / 100) + ' / ' + item.unit, 'price'));
       }
-      const entryButton = element('button', 'Adicionar ao estoque');
-      entryButton.type = 'button';
-      entryButton.setAttribute('aria-label', 'Adicionar ao estoque: ' + item.name);
-      entryButton.onclick = () => openDetail(item.id, {entry: true});
-      actions.append(entryButton, button);
+      if (!item.madeToOrder) {
+        const entryButton = element('button', 'Adicionar ao estoque');
+        entryButton.type = 'button';
+        entryButton.setAttribute('aria-label', 'Adicionar ao estoque: ' + item.name);
+        entryButton.onclick = () => openDetail(item.id, {entry: true});
+        actions.append(entryButton);
+      }
+      actions.append(button);
       row.append(description, actions);
       return row;
     }));
@@ -227,7 +238,12 @@
   function renderDetail(item) {
     detailTitle.textContent = item.name;
     get('assemblyNote').hidden = item.catalogGroup !== 'ext';
-    get('detailBalance').textContent = 'Saldo atual: ' + amount(item.balance, item.unit);
+    get('orderNote').hidden = !item.madeToOrder;
+    const balance = get('detailBalance');
+    balance.hidden = item.madeToOrder;
+    balance.textContent = 'Saldo atual: ' + amount(item.balance, item.unit);
+    movementForm.hidden = item.madeToOrder;
+    get('movementHistory').hidden = item.madeToOrder && !item.movements.length;
     movementForm.elements.quantity.inputMode = item.unit === 'un' ? 'numeric' : 'decimal';
     get('historyEmpty').hidden = Boolean(item.movements.length);
     get('movements').replaceChildren(...item.movements.slice().reverse().map(movement => {
@@ -324,7 +340,7 @@
       renderDetail(item);
       renderComposition(item);
       get('itemDetails').hidden = false;
-      if (entry) movementForm.elements.quantity.focus();
+      if (entry && !item.madeToOrder) movementForm.elements.quantity.focus();
       else detailTitle.focus();
     } catch (error) {
       if (version === detailRequest) listStatus.textContent = error.message;
@@ -339,15 +355,19 @@
   };
   search.oninput = filter.onchange = catalogFilter.onchange = renderList;
 
-  toggleItem.onclick = () => {
-    itemForm.hidden = !itemForm.hidden;
-    toggleItem.setAttribute('aria-expanded', String(!itemForm.hidden));
-    toggleItem.textContent = itemForm.hidden ? 'Adicionar produto' : 'Fechar cadastro';
-    if (!itemForm.hidden) {
-      if (filter.value) itemForm.elements.category.value = filter.value;
+  function showItemForm(open, category = '') {
+    itemForm.hidden = !open;
+    toggleItem.setAttribute('aria-expanded', String(open));
+    toggleItem.textContent = open ? 'Fechar cadastro' : 'Adicionar produto';
+    if (open) {
+      if (category) itemForm.elements.category.value = category;
       itemForm.elements.name.focus();
     }
-  };
+  }
+
+  toggleItem.onclick = () => showItemForm(itemForm.hidden, filter.value);
+  get('addRawMaterial').onclick = () => showItemForm(true, 'materia-prima');
+  get('addSemiFinished').onclick = () => showItemForm(true, 'semiacabado');
 
   function submit(form, status, save) {
     form.onsubmit = async event => {

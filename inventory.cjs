@@ -124,9 +124,13 @@ function recordMovement(item, type, quantity, note) {
   item.movements.push({type, quantity, balance, note, date: new Date().toISOString()});
 }
 
+function isMadeToOrder(item) {
+  return Boolean(item.catalogGroup && item.catalogGroup !== 'ext');
+}
+
 function itemSummary(item) {
   const {id, name, code, category, unit, balance, catalogGroup, unitPriceCents} = item;
-  return {id, name, code, category, unit, balance, catalogGroup, unitPriceCents};
+  return {id, name, code, category, unit, balance, catalogGroup, unitPriceCents, madeToOrder: isMadeToOrder(item)};
 }
 
 function createInventoryHandler({root, accounts, directory = path.join(os.homedir(), '.config', 'catalogo-emc')}) {
@@ -216,7 +220,7 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
       } else if (req.method === 'GET') {
         const item = (await load()).find(entry => entry.id === detail[1]);
         if (!item) fail(404, 'Item não encontrado.');
-        send(res, 200, {item});
+        send(res, 200, {item: {...item, madeToOrder: isMadeToOrder(item)}});
       } else {
         const data = await readData(req);
         const item = await change(items => {
@@ -228,13 +232,14 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
             if (typeof data.unitPrice !== 'string') fail(400, 'Informe o preço unitário.');
             entry.unitPriceCents = parseUnitPrice(data.unitPrice);
           } else {
+            if (isMadeToOrder(entry)) fail(400, 'Este modelo é produzido sob encomenda, sem movimentação de estoque.');
             const {type} = data;
             if (!['entrada', 'saida'].includes(type)) fail(400, 'Selecione entrada ou saída.');
             recordMovement(entry, type, parseQuantity(data.quantity, entry.unit), field(data.note, 300));
           }
           return entry;
         });
-        send(res, req.method === 'POST' ? 201 : 200, {item});
+        send(res, req.method === 'POST' ? 201 : 200, {item: {...item, madeToOrder: isMadeToOrder(item)}});
       }
     } catch (error) {
       if (!error.status) console.error('Falha no estoque EMC:', error.message);
