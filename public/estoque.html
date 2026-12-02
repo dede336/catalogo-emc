@@ -37,6 +37,13 @@
   .history li{border-bottom:1px solid var(--line);padding:.6rem 0;overflow-wrap:anywhere}
   .movement-info{color:var(--muted)}
   .history-title{margin-top:1.25rem}
+  .composition{margin:1.25rem 0;border-top:1px solid var(--line);padding-top:1rem}
+  .component-row{align-items:end;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto}
+  .composition-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.9rem}
+  @media(max-width:38rem){
+    .component-row{grid-template-columns:1fr 1fr}
+    .component-row label:first-child{grid-column:1 / -1}
+  }
 </style>
 </head>
 <body>
@@ -83,6 +90,18 @@
       <button id="closeDetail" type="button" class="secondary">Fechar item</button>
     </div>
     <p id="detailBalance" class="balance"></p>
+    <div id="composition" class="composition" hidden>
+      <h3>Composição</h3>
+      <p id="compositionHint" class="status"></p>
+      <form id="compositionForm" aria-describedby="compositionHint">
+        <div id="componentRows"></div>
+        <div class="composition-actions">
+          <button id="addComponent" type="button" class="secondary">Adicionar componente</button>
+          <button type="submit">Salvar composição</button>
+        </div>
+        <p id="compositionStatus" class="status" role="status"></p>
+      </form>
+    </div>
     <form id="movementForm">
       <div class="fields">
         <label>Movimentação
@@ -104,6 +123,10 @@
   const categories = new Map([['acabado', 'Produto acabado'], ['semiacabado', 'Produto semiacabado'], ['materia-prima', 'Matéria-prima']]);
   const itemForm = get('itemForm');
   const movementForm = get('movementForm');
+  const compositionForm = get('compositionForm');
+  const componentRows = get('componentRows');
+  const addComponent = get('addComponent');
+  const compositionStatus = get('compositionStatus');
   const filter = get('category');
   const search = get('search');
   const toggleItem = get('toggleItem');
@@ -113,6 +136,7 @@
   const items = new Map();
   let selectedId;
   let detailRequest = 0;
+  let eligibleComponents = [];
 
   for (const [value, label] of categories) {
     filter.add(new Option(label, value));
@@ -131,8 +155,8 @@
     return node;
   }
 
-  async function request(path = '', data) {
-    const options = data ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)} : {};
+  async function request(path = '', data, method = 'POST') {
+    const options = data ? {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)} : {};
     const response = await fetch('/api/estoque' + path, options);
     if (response.status === 401 || response.status === 403) location.assign('/conta');
     const payload = await response.json();
@@ -178,15 +202,86 @@
     }));
   }
 
+  function updateComponentControls() {
+    addComponent.disabled = !eligibleComponents.length || componentRows.children.length >= Math.min(100, eligibleComponents.length);
+  }
+
+  function addComponentRow(component) {
+    const row = element('div', '', 'fields component-row');
+    const itemLabel = element('label', 'Componente');
+    const select = element('select');
+    select.name = 'component';
+    select.required = true;
+    select.add(new Option('Selecione um item', ''));
+    for (const item of eligibleComponents) {
+      const name = [item.name, item.code, categories.get(item.category)].filter(Boolean).join(' · ');
+      select.add(new Option(name + ' (' + item.unit + ')', item.id));
+    }
+    select.value = component?.itemId ?? '';
+    itemLabel.append(select);
+
+    const quantityLabel = element('label');
+    const quantityText = element('span');
+    const quantity = element('input');
+    quantity.name = 'componentQuantity';
+    quantity.required = true;
+    quantity.maxLength = 13;
+    quantity.value = component ? String(component.quantity / 1000).replace('.', ',') : '';
+    const updateUnit = () => {
+      const unit = items.get(select.value)?.unit;
+      quantityText.textContent = unit ? 'Quantidade (' + unit + ')' : 'Quantidade';
+      quantity.inputMode = unit === 'un' ? 'numeric' : 'decimal';
+    };
+    select.onchange = updateUnit;
+    updateUnit();
+    quantityLabel.append(quantityText, quantity);
+
+    const remove = element('button', 'Remover', 'secondary');
+    remove.type = 'button';
+    remove.onclick = () => {
+      row.remove();
+      updateComponentControls();
+      const next = componentRows.querySelector('select') || addComponent;
+      next.focus();
+    };
+    row.append(itemLabel, quantityLabel, remove);
+    componentRows.append(row);
+    updateComponentControls();
+    return select;
+  }
+
+  function renderComposition(item) {
+    const visible = item.category !== 'materia-prima';
+    get('composition').hidden = !visible;
+    compositionStatus.textContent = '';
+    componentRows.replaceChildren();
+    if (!visible) return;
+
+    eligibleComponents = [...items.values()].filter(entry => entry.category === 'materia-prima' ||
+      (item.category === 'acabado' && entry.category === 'semiacabado'));
+    eligibleComponents.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    const perUnit = item.unit === 'un' ? 'uma unidade' : '1 ' + item.unit;
+    const options = item.category === 'acabado' ? 'matérias-primas e semiacabados' : 'matérias-primas';
+    get('compositionHint').textContent = eligibleComponents.length
+      ? 'Informe os componentes usados para produzir ' + perUnit + '.'
+      : 'Cadastre ' + options + ' no estoque para montar a composição.';
+    for (const component of item.components ?? []) addComponentRow(component);
+    updateComponentControls();
+  }
+
+  addComponent.onclick = () => addComponentRow().focus();
+  compositionForm.oninput = () => { compositionStatus.textContent = ''; };
+
   async function openDetail(id) {
     const version = ++detailRequest;
     try {
-      const {item} = await request('/' + id);
+      const [{item}] = await Promise.all([request('/' + id), inventoryReady]);
       if (version !== detailRequest) return;
       selectedId = id;
       movementForm.reset();
       movementStatus.textContent = '';
       renderDetail(item);
+      renderComposition(item);
       get('itemDetails').hidden = false;
       detailTitle.focus();
     } catch (error) {
@@ -219,7 +314,7 @@
       button.disabled = true;
       status.textContent = 'Salvando…';
       try {
-        await save(Object.fromEntries(new FormData(form)));
+        await save(new FormData(form));
       } catch (error) {
         status.textContent = error.message;
       } finally {
@@ -228,18 +323,28 @@
     };
   }
 
-  submit(itemForm, get('itemStatus'), async data => {
+  submit(itemForm, get('itemStatus'), async fields => {
+    const data = Object.fromEntries(fields);
     const {item} = await request('', data);
     items.set(item.id, item);
     itemForm.reset();
     itemForm.elements.category.value = data.category;
     get('itemStatus').textContent = 'Item cadastrado.';
     renderList();
+    if (item.category !== 'materia-prima') await openDetail(item.id);
   });
 
-  submit(movementForm, movementStatus, async data => {
+  submit(compositionForm, compositionStatus, async fields => {
     const id = selectedId;
-    const {item} = await request('/' + id, data);
+    const quantities = fields.getAll('componentQuantity');
+    const components = fields.getAll('component').map((itemId, index) => ({itemId, quantity: quantities[index]}));
+    await request('/' + id, {components}, 'PUT');
+    if (selectedId === id) compositionStatus.textContent = 'Composição salva.';
+  });
+
+  submit(movementForm, movementStatus, async fields => {
+    const id = selectedId;
+    const {item} = await request('/' + id, Object.fromEntries(fields));
     items.set(id, item);
     renderList();
     if (selectedId === id) {
@@ -250,7 +355,7 @@
     }
   });
 
-  request().then(data => {
+  const inventoryReady = request().then(data => {
     for (const item of data.items) if (!items.has(item.id)) items.set(item.id, item);
     renderList();
   }).catch(error => { listStatus.textContent = error.message; });

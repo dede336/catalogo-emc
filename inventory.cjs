@@ -6,6 +6,10 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 
 const categories = new Set(['acabado', 'semiacabado', 'materia-prima']);
+const componentCategories = new Map([
+  ['acabado', new Set(['semiacabado', 'materia-prima'])],
+  ['semiacabado', new Set(['materia-prima'])]
+]);
 const units = new Set(['un', 'kg', 'g', 'm', 'm²', 'm³', 'L']);
 const noStore = {'Cache-Control': 'no-store'};
 
@@ -59,15 +63,39 @@ function newItem(data, items) {
   return {id: randomUUID(), name, code, category, unit, balance: 0, movements: []};
 }
 
-function movementFor(data, item) {
-  if (!['entrada', 'saida'].includes(data.type)) fail(400, 'Selecione entrada ou saída.');
-  const value = typeof data.quantity === 'string' ? data.quantity.trim() : '';
+function parseQuantity(input, unit) {
+  const value = typeof input === 'string' ? input.trim() : '';
   if (!/^\d{1,9}(?:[,.]\d{1,3})?$/.test(value)) fail(400, 'Informe uma quantidade com até três casas decimais.');
   const [whole, fraction = ''] = value.split(/[,.]/);
   const quantity = Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
-  if (!quantity || (item.unit === 'un' && quantity % 1000)) {
-    fail(400, item.unit === 'un' ? 'Informe uma quantidade inteira maior que zero.' : 'Informe uma quantidade maior que zero.');
+  if (!quantity || (unit === 'un' && quantity % 1000)) {
+    fail(400, unit === 'un' ? 'Informe uma quantidade inteira maior que zero.' : 'Informe uma quantidade maior que zero.');
   }
+  return quantity;
+}
+
+function compositionFor(data, item, items) {
+  const allowed = componentCategories.get(item.category);
+  if (!allowed) fail(400, 'A composição está disponível para produtos acabados e semiacabados.');
+  if (!Array.isArray(data.components) || data.components.length > 100) {
+    fail(400, 'Informe até 100 componentes.');
+  }
+
+  const available = new Map(items.filter(entry => allowed.has(entry.category)).map(entry => [entry.id, entry]));
+  const used = new Set();
+  return data.components.map(component => {
+    const itemId = component?.itemId;
+    const entry = available.get(itemId);
+    if (!entry) fail(400, 'Selecione um componente válido para a categoria do produto.');
+    if (used.has(itemId)) fail(400, 'Informe cada componente apenas uma vez.');
+    used.add(itemId);
+    return {itemId, quantity: parseQuantity(component.quantity, entry.unit)};
+  });
+}
+
+function movementFor(data, item) {
+  if (!['entrada', 'saida'].includes(data.type)) fail(400, 'Selecione entrada ou saída.');
+  const quantity = parseQuantity(data.quantity, item.unit);
   const balance = item.balance + (data.type === 'entrada' ? quantity : -quantity);
   if (balance < 0) fail(409, 'Quantidade maior que o saldo disponível.');
   if (!Number.isSafeInteger(balance)) fail(409, 'O novo saldo ultrapassa o limite permitido.');
@@ -127,7 +155,7 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
     }
 
     try {
-      const allowed = page ? ['GET', 'HEAD'] : ['GET', 'POST'];
+      const allowed = page ? ['GET', 'HEAD'] : list ? ['GET', 'POST'] : ['GET', 'POST', 'PUT'];
       if (!allowed.includes(req.method)) {
         send(res, 405, {error: 'Método inválido.'}, {Allow: allowed.join(', ')});
       } else if (page) {
@@ -147,6 +175,15 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
       } else if (req.method === 'GET') {
         const item = (await load()).find(entry => entry.id === detail[1]);
         if (!item) fail(404, 'Item não encontrado.');
+        send(res, 200, {item});
+      } else if (req.method === 'PUT') {
+        const data = await readData(req);
+        const item = await change(items => {
+          const entry = items.find(item => item.id === detail[1]);
+          if (!entry) fail(404, 'Item não encontrado.');
+          entry.components = compositionFor(data, entry, items);
+          return entry;
+        });
         send(res, 200, {item});
       } else {
         const data = await readData(req);
