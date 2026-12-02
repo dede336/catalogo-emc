@@ -33,6 +33,15 @@
   .items{list-style:none;margin:.75rem 0 0;padding:0}
   .items li{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.7rem 0;border-bottom:1px solid var(--line)}
   .item-info{min-width:0;overflow-wrap:anywhere}
+  .item-summary{display:flex;align-items:center;gap:.75rem;min-width:0}
+  .item-thumb{width:3.75rem;height:3.75rem;object-fit:contain;flex:none;border-radius:.4rem;background:#e9eff2}
+  .photo-section{margin:1rem 0}
+  .photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr));gap:.7rem;margin:.7rem 0}
+  .photo-tile{display:grid;gap:.4rem;align-content:start}
+  .photo-tile img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:.5rem;background:#e9eff2}
+  .photo-upload{display:flex;flex-wrap:wrap;align-items:end;gap:.65rem}
+  .photo-upload label{flex:1;min-width:min(100%,14rem)}
+  .photo-upload>button{margin-top:0}
   .item-info small{display:block;color:var(--muted)}
   .item-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.6rem}
   .balance{color:var(--accent);font-weight:700}
@@ -120,6 +129,16 @@
     <p id="orderNote" class="status" hidden>Sob encomenda. A produção acompanha a venda.</p>
     <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem</p>
     <p id="catalogPrice" class="price" hidden></p>
+    <div id="photoSection" class="photo-section" hidden>
+      <h3>Fotos do produto</h3>
+      <div id="photoGrid" class="photo-grid"></div>
+      <form id="photoForm" class="photo-upload" hidden>
+        <label>Selecionar fotos<input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp" multiple required></label>
+        <button type="submit">Adicionar fotos</button>
+      </form>
+      <p id="photoHint" class="status" hidden>Até 6 fotos por item. Formatos JPEG, PNG e WebP.</p>
+      <p id="photoStatus" class="status" role="status"></p>
+    </div>
     <form id="priceForm" class="price-form">
       <div class="fields">
         <label><span id="priceLabel">Preço unitário em R$</span><input name="unitPrice" inputmode="decimal" maxlength="20"></label>
@@ -180,6 +199,9 @@
   const movementForm = get('movementForm');
   const priceForm = get('priceForm');
   const priceStatus = get('priceStatus');
+  const photoForm = get('photoForm');
+  const photoInput = get('photoInput');
+  const photoStatus = get('photoStatus');
   const compositionForm = get('compositionForm');
   const catalogGroups = new Map([['play', 'Playground'], ['tramp', 'Trampolim'], ['ext', 'Área Externa'], ['diversos', 'Diversos']]);
   const catalogFilter = get('catalogFilter');
@@ -217,8 +239,13 @@
     return node;
   }
 
-  async function request(path = '', data, method = 'POST') {
-    const options = data ? {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)} : {};
+  async function request(path = '', data, method = data === undefined ? 'GET' : 'POST') {
+    const options = {method};
+    if (data !== undefined) {
+      const binary = data instanceof Blob;
+      options.headers = {'Content-Type': binary ? data.type : 'application/json'};
+      options.body = binary ? data : JSON.stringify(data);
+    }
     const response = await fetch('/api/estoque' + path, options);
     if (response.status === 401 || response.status === 403) location.assign('/conta');
     const payload = await response.json();
@@ -284,13 +311,127 @@
         actions.append(entryButton);
       }
       actions.append(button);
-      row.append(description, actions);
+      const summary = element('div', '', 'item-summary');
+      if (item.catalogImages?.length) {
+        const image = element('img', '', 'item-thumb');
+        image.src = item.catalogImages[0];
+        image.alt = '';
+        image.loading = 'lazy';
+        summary.append(image);
+      }
+      summary.append(description);
+      row.append(summary, actions);
       return row;
     }));
     if (!inventoryLoading) {
       listStatus.textContent = visible.length ? '' : group || query ? 'Nenhum item encontrado.' : 'Nenhum item cadastrado nesta aba.';
     }
   }
+
+  function renderPhotoGrid(urls, remove) {
+    get('photoGrid').replaceChildren(...urls.map((url, index) => {
+      const tile = element('div', '', 'photo-tile');
+      const link = element('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const image = element('img');
+      image.src = url;
+      image.alt = 'Foto ' + (index + 1) + ' do produto';
+      image.loading = 'lazy';
+      link.append(image);
+      tile.append(link);
+      if (remove) {
+        const button = element('button', 'Remover foto', 'secondary');
+        button.type = 'button';
+        button.setAttribute('aria-label', 'Remover foto ' + (index + 1));
+        button.onclick = async () => {
+          if (!window.confirm('Remover esta foto do produto?')) return;
+          button.disabled = true;
+          try { await remove(index); }
+          catch (error) { photoStatus.textContent = error.message; button.disabled = false; }
+        };
+        tile.append(button);
+      }
+      return tile;
+    }));
+  }
+
+  const photoPath = (itemId, photoId) => '/' + itemId + '/fotos/' + photoId;
+
+  function renderUploadedPhotos(itemId, ids) {
+    if (selectedId !== itemId) return;
+    renderPhotoGrid(ids.map(id => '/api/estoque' + photoPath(itemId, id)), async index => {
+      const {photos} = await request(photoPath(itemId, ids[index]), undefined, 'DELETE');
+      if (selectedId !== itemId) return;
+      renderUploadedPhotos(itemId, photos);
+      photoStatus.textContent = 'Foto removida.';
+    });
+  }
+
+  function showItemPhotos(item) {
+    photoInput.value = '';
+    photoStatus.textContent = '';
+    const canUpload = item.category === 'materia-prima' || item.category === 'semiacabado';
+    photoForm.hidden = get('photoHint').hidden = !canUpload;
+    get('photoSection').hidden = !canUpload && !item.catalogImages?.length;
+    if (canUpload) renderUploadedPhotos(item.id, item.photos ?? []);
+    else renderPhotoGrid(item.catalogImages ?? []);
+  }
+
+  async function preparePhoto(file) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      throw Error('Escolha uma foto JPEG, PNG ou WebP.');
+    }
+    const limit = 768 * 1024;
+    if (file.size <= limit) return file;
+    if (file.size > 20 * 1024 * 1024) throw Error('Escolha uma foto de até 20 MB.');
+    const image = await createImageBitmap(file);
+    try {
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      let scale = Math.min(1, 1600 / Math.max(image.width, image.height));
+      for (let attempt = 0; attempt < 6; attempt++) {
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.86));
+        if (blob?.size && blob.size <= limit) return blob;
+        scale *= 0.72;
+      }
+      throw Error('Use uma foto menor para concluir o envio.');
+    } finally {
+      image.close();
+    }
+  }
+
+  photoForm.onsubmit = async event => {
+    event.preventDefault();
+    const itemId = selectedId;
+    const files = [...photoInput.files];
+    if (files.length > 6) {
+      photoStatus.textContent = 'Selecione até 6 fotos.';
+      return;
+    }
+    const button = photoForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    photoInput.disabled = true;
+    photoStatus.textContent = 'Enviando fotos…';
+    try {
+      for (const file of files) {
+        const photo = await preparePhoto(file);
+        const {photos} = await request(photoPath(itemId, crypto.randomUUID()), photo, 'PUT');
+        renderUploadedPhotos(itemId, photos);
+      }
+      if (selectedId === itemId) photoStatus.textContent = 'Fotos adicionadas.';
+    } catch (error) {
+      if (selectedId === itemId) photoStatus.textContent = error.message;
+    } finally {
+      photoInput.value = '';
+      photoInput.disabled = false;
+      button.disabled = false;
+    }
+  };
 
   function updateMovementFields() {
     const fields = movementForm.elements;
@@ -437,6 +578,7 @@
         ? '' : (item.unitPriceCents / 100).toFixed(2).replace('.', ',');
       renderDetail(item);
       renderComposition(item);
+      showItemPhotos(item);
       get('itemDetails').hidden = false;
       if (entry && item.tracksStock) movementForm.elements.quantity.focus();
       else detailTitle.focus();
@@ -536,7 +678,7 @@
     catalogFilter.value = '';
     get('itemStatus').textContent = 'Produto cadastrado.';
     selectCategory(item.category);
-    if (item.category !== 'materia-prima') await openDetail(item.id);
+    await openDetail(item.id);
   });
 
   submit(priceForm, priceStatus, async fields => {

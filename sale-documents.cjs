@@ -163,4 +163,4 @@ function createSaleDocuments(directory) {
   };
 }
 
-module.exports={createSaleDocuments};
+module.exports={createSaleDocuments,fileType};

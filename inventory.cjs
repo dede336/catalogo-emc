@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const {catalogProducts} = require('./sales.cjs');
+const {createInventoryPhotos, photoPath} = require('./inventory-photos.cjs');
 
 const categories = new Set(['acabado', 'semiacabado', 'materia-prima']);
 const componentCategories = new Map([
@@ -30,15 +31,18 @@ function field(value, max, required = false) {
   return text;
 }
 
+function checkOrigin(req) {
+  if (!req.headers.origin) return;
+  let origin;
+  try { origin = new URL(req.headers.origin); } catch { fail(403, 'Origem inválida.'); }
+  if (origin.host !== req.headers.host) fail(403, 'Origem inválida.');
+}
+
 async function readData(req) {
   if ((req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
     fail(415, 'Envie os dados no formato JSON.');
   }
-  if (req.headers.origin) {
-    let origin;
-    try { origin = new URL(req.headers.origin); } catch { fail(403, 'Origem inválida.'); }
-    if (origin.host !== req.headers.host) fail(403, 'Origem inválida.');
-  }
+  checkOrigin(req);
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
@@ -191,29 +195,34 @@ function registerFinishedProducts(items) {
   return changed;
 }
 
+function allowsPhotos(item) {
+  return item.category === 'materia-prima' || item.category === 'semiacabado';
+}
+
 function itemSummary(item) {
   const {id, name, code, registrationCode, category, unit, balance, catalogGroup, unitPriceCents, catalogPriceCents} = item;
   return {id, name, code, registrationCode, category, unit, balance, catalogGroup, unitPriceCents, catalogPriceCents,
-    ...itemAvailability(item)};
+    catalogImages: item.catalogImages, ...itemAvailability(item)};
 }
 
 function createInventoryHandler({root, accounts, directory = path.join(os.homedir(), '.config', 'catalogo-emc')}) {
   const file = path.join(directory, 'inventory.json');
+  const photos = createInventoryPhotos(directory);
   let queue = Promise.resolve();
   let catalog;
   let registration;
 
   function catalogItems() {
     catalog ??= fs.readFile(path.join(root, 'index.html'), 'utf8').then(html => {
-      const products = catalogProducts(html, {admin: true}, {includeUnpriced: true});
+      const products = catalogProducts(html, {admin: true}, {includeUnpriced: true, includeImages: true});
       const ordered = [...products.values()].sort((a, b) => {
         const group = id => catalogOrder.indexOf(id.split('-')[0]);
         return group(a.id) - group(b.id) || a.id.localeCompare(b.id, 'pt-BR', {numeric: true});
       });
-      return new Map(ordered.map(({id, name, priceCents}) => {
+      return new Map(ordered.map(({id, name, priceCents, images}) => {
         const catalogGroup = id === 'cama-2m' ? 'play' : id.split('-')[0];
         return [id, {id, name, code: id.toUpperCase(), category: 'acabado', unit: 'un',
-          catalogGroup, catalogPriceCents: priceCents}];
+          catalogGroup, catalogPriceCents: priceCents, catalogImages: images}];
       }));
     }).catch(error => {
       catalog = undefined;
@@ -244,7 +253,7 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
       await fs.mkdir(directory, {recursive: true, mode: 0o700});
       const temporary = file + '.' + randomUUID() + '.tmp';
       try {
-        const stored = items.map(({catalogPriceCents, ...item}) => item);
+        const stored = items.map(({catalogPriceCents, catalogImages, ...item}) => item);
         await fs.writeFile(temporary, JSON.stringify(stored), {flag: 'wx', mode: 0o600});
         await fs.rename(temporary, file);
       } finally {
@@ -260,7 +269,8 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
     const page = pathname === '/estoque' || pathname === '/estoque/' || pathname === '/estoque.html';
     const list = pathname === '/api/estoque';
     const detail = pathname.match(/^\/api\/estoque\/([a-f0-9-]{36}|(?:play|tramp|ext)-\d+|cama-2m|diversos-playground-baby)$/);
-    if (!page && !list && !detail) return false;
+    const photo = pathname.match(photoPath);
+    if (!page && !list && !detail && !photo) return false;
 
     const session = accounts.session(req);
     if (session?.role !== 'admin') {
@@ -273,7 +283,8 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
     }
 
     try {
-      const allowed = page ? ['GET', 'HEAD'] : list ? ['GET', 'POST'] : ['GET', 'POST', 'PUT', 'PATCH'];
+      const allowed = page ? ['GET', 'HEAD'] : list ? ['GET', 'POST'] :
+        photo ? ['GET', 'HEAD', 'PUT', 'DELETE'] : ['GET', 'POST', 'PUT', 'PATCH'];
       if (!allowed.includes(req.method)) {
         send(res, 405, {error: 'Método inválido.'}, {Allow: allowed.join(', ')});
         return true;
@@ -282,6 +293,22 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
         const content = await fs.readFile(path.join(root, 'estoque.html'));
         res.writeHead(200, {...noStore, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': content.length});
         res.end(req.method === 'HEAD' ? undefined : content);
+        return true;
+      }
+
+      if (photo) {
+        const [, itemId, photoId] = photo;
+        const item = (await load()).find(entry => entry.id === itemId);
+        if (!item || !allowsPhotos(item)) fail(404, 'Item não encontrado para fotos.');
+        if (req.method === 'GET' || req.method === 'HEAD') {
+          const {bytes, mime} = await photos.read(itemId, photoId);
+          res.writeHead(200, {...noStore, 'Content-Type': mime, 'Content-Length': bytes.length});
+          res.end(req.method === 'HEAD' ? undefined : bytes);
+        } else {
+          checkOrigin(req);
+          const photoIds = req.method === 'PUT' ? await photos.add(req, itemId, photoId) : await photos.remove(itemId, photoId);
+          send(res, 200, {photos: photoIds});
+        }
         return true;
       }
 
@@ -306,7 +333,8 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
       } else if (req.method === 'GET') {
         const item = (await load()).find(entry => entry.id === detail[1]);
         if (!item) fail(404, 'Item não encontrado.');
-        send(res, 200, {item: {...item, ...itemAvailability(item)}});
+        const photoIds = allowsPhotos(item) ? await photos.list(item.id) : undefined;
+        send(res, 200, {item: {...item, ...itemAvailability(item), photos: photoIds}});
       } else {
         const data = await readData(req);
         const item = await change(items => {
