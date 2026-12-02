@@ -55,21 +55,42 @@ async function readData(req) {
   return data;
 }
 
+function parseUnitPrice(input = '') {
+  if (typeof input !== 'string') fail(400, 'Informe o preço unitário.');
+  const value = field(input, 20);
+  if (!value) return null;
+  const localFormat = /^(?:\d{1,9}|\d{1,3}(?:\.\d{3}){1,2})(?:,\d{1,2})?$/;
+  const decimalFormat = /^\d{1,9}\.\d{1,2}$/;
+  if (!localFormat.test(value) && !decimalFormat.test(value)) {
+    fail(400, 'Informe um preço em reais, por exemplo 25,50.');
+  }
+  const decimal = localFormat.test(value) ? value.replaceAll('.', '').replace(',', '.') : value;
+  const [whole, fraction = ''] = decimal.split('.');
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+}
+
 function newItem(data, items) {
   const name = field(data.name, 120, true);
   const code = field(data.code, 40).toUpperCase();
   const {category, unit} = data;
   if (!categories.has(category) || !units.has(unit)) fail(400, 'Selecione uma categoria e uma unidade.');
   if (code && items.some(item => item.code === code)) fail(409, 'Já existe um item com esse código.');
-  return {id: randomUUID(), name, code, category, unit, balance: 0, movements: []};
+  const item = {id: randomUUID(), name, code, category, unit, balance: 0, movements: [],
+    unitPriceCents: parseUnitPrice(data.unitPrice)};
+  const initialQuantity = data.initialQuantity ?? '';
+  if (typeof initialQuantity !== 'string' || initialQuantity.trim()) {
+    const quantity = parseQuantity(initialQuantity, unit, {allowZero: true});
+    if (quantity) recordMovement(item, 'entrada', quantity, 'Saldo inicial');
+  }
+  return item;
 }
 
-function parseQuantity(input, unit) {
+function parseQuantity(input, unit, {allowZero = false} = {}) {
   const value = typeof input === 'string' ? input.trim() : '';
   if (!/^\d{1,9}(?:[,.]\d{1,3})?$/.test(value)) fail(400, 'Informe uma quantidade com até três casas decimais.');
   const [whole, fraction = ''] = value.split(/[,.]/);
   const quantity = Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
-  if (!quantity || (unit === 'un' && quantity % 1000)) {
+  if ((!allowZero && !quantity) || (unit === 'un' && quantity % 1000)) {
     fail(400, unit === 'un' ? 'Informe uma quantidade inteira maior que zero.' : 'Informe uma quantidade maior que zero.');
   }
   return quantity;
@@ -95,18 +116,17 @@ function compositionFor(data, item, items) {
   });
 }
 
-function movementFor(data, item) {
-  if (!['entrada', 'saida'].includes(data.type)) fail(400, 'Selecione entrada ou saída.');
-  const quantity = parseQuantity(data.quantity, item.unit);
-  const balance = item.balance + (data.type === 'entrada' ? quantity : -quantity);
+function recordMovement(item, type, quantity, note) {
+  const balance = item.balance + (type === 'entrada' ? quantity : -quantity);
   if (balance < 0) fail(409, 'Quantidade maior que o saldo disponível.');
   if (!Number.isSafeInteger(balance)) fail(409, 'O novo saldo ultrapassa o limite permitido.');
-  return {type: data.type, quantity, balance, note: field(data.note, 300), date: new Date().toISOString()};
+  item.balance = balance;
+  item.movements.push({type, quantity, balance, note, date: new Date().toISOString()});
 }
 
 function itemSummary(item) {
-  const {id, name, code, category, unit, balance, catalogGroup} = item;
-  return {id, name, code, category, unit, balance, catalogGroup};
+  const {id, name, code, category, unit, balance, catalogGroup, unitPriceCents} = item;
+  return {id, name, code, category, unit, balance, catalogGroup, unitPriceCents};
 }
 
 function createInventoryHandler({root, accounts, directory = path.join(os.homedir(), '.config', 'catalogo-emc')}) {
@@ -176,7 +196,7 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
     }
 
     try {
-      const allowed = page ? ['GET', 'HEAD'] : list ? ['GET', 'POST'] : ['GET', 'POST', 'PUT'];
+      const allowed = page ? ['GET', 'HEAD'] : list ? ['GET', 'POST'] : ['GET', 'POST', 'PUT', 'PATCH'];
       if (!allowed.includes(req.method)) {
         send(res, 405, {error: 'Método inválido.'}, {Allow: allowed.join(', ')});
       } else if (page) {
@@ -197,26 +217,24 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
         const item = (await load()).find(entry => entry.id === detail[1]);
         if (!item) fail(404, 'Item não encontrado.');
         send(res, 200, {item});
-      } else if (req.method === 'PUT') {
-        const data = await readData(req);
-        const item = await change(items => {
-          const entry = items.find(item => item.id === detail[1]);
-          if (!entry) fail(404, 'Item não encontrado.');
-          entry.components = compositionFor(data, entry, items);
-          return entry;
-        });
-        send(res, 200, {item});
       } else {
         const data = await readData(req);
         const item = await change(items => {
           const entry = items.find(item => item.id === detail[1]);
           if (!entry) fail(404, 'Item não encontrado.');
-          const movement = movementFor(data, entry);
-          entry.balance = movement.balance;
-          entry.movements.push(movement);
+          if (req.method === 'PUT') {
+            entry.components = compositionFor(data, entry, items);
+          } else if (req.method === 'PATCH') {
+            if (typeof data.unitPrice !== 'string') fail(400, 'Informe o preço unitário.');
+            entry.unitPriceCents = parseUnitPrice(data.unitPrice);
+          } else {
+            const {type} = data;
+            if (!['entrada', 'saida'].includes(type)) fail(400, 'Selecione entrada ou saída.');
+            recordMovement(entry, type, parseQuantity(data.quantity, entry.unit), field(data.note, 300));
+          }
           return entry;
         });
-        send(res, 201, {item});
+        send(res, req.method === 'POST' ? 201 : 200, {item});
       }
     } catch (error) {
       if (!error.status) console.error('Falha no estoque EMC:', error.message);

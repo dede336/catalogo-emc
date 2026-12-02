@@ -33,6 +33,9 @@
   .item-info small{display:block;color:var(--muted)}
   .item-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.6rem}
   .balance{color:var(--accent);font-weight:700}
+  .price{white-space:nowrap;color:var(--muted)}
+  .price-form .fields{grid-template-columns:minmax(0,16rem) auto;align-items:end;justify-content:start}
+  @media(max-width:32rem){.items li{align-items:flex-start;flex-direction:column;gap:.35rem}.item-actions{justify-content:flex-start}}
   .history{list-style:none;padding:0;margin:0}
   .history li{border-bottom:1px solid var(--line);padding:.6rem 0;overflow-wrap:anywhere}
   .movement-info{color:var(--muted)}
@@ -54,13 +57,13 @@
   <section aria-labelledby="stockTitle">
     <div class="heading">
       <h2 id="stockTitle">Itens em estoque</h2>
-      <button id="toggleItem" type="button" aria-controls="itemForm" aria-expanded="false">Cadastrar item</button>
+      <button id="toggleItem" type="button" aria-controls="itemForm" aria-expanded="false">Adicionar produto</button>
     </div>
     <form id="itemForm" hidden>
       <div class="fields">
         <label>Nome do item<input name="name" maxlength="120" required></label>
         <label>Código (opcional)<input name="code" maxlength="40"></label>
-        <label>Categoria<select name="category" required></select></label>
+        <label>Tipo de produto<select name="category" required><option value="">Selecione o tipo</option></select></label>
         <label>Unidade
           <select name="unit" required>
             <option value="un">Unidade (un)</option>
@@ -72,8 +75,10 @@
             <option value="L">Litro (L)</option>
           </select>
         </label>
+        <label>Saldo inicial (opcional)<input name="initialQuantity" inputmode="numeric" maxlength="13" placeholder="0"></label>
+        <label>Preço unitário em R$ (opcional)<input name="unitPrice" inputmode="decimal" maxlength="20" placeholder="0,00"></label>
       </div>
-      <button type="submit">Salvar item</button>
+      <button type="submit">Salvar produto</button>
       <p id="itemStatus" class="status" role="status"></p>
     </form>
     <div class="fields">
@@ -92,6 +97,13 @@
     </div>
     <p id="detailBalance" class="balance"></p>
     <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem</p>
+    <form id="priceForm" class="price-form">
+      <div class="fields">
+        <label>Preço unitário em R$<input name="unitPrice" inputmode="decimal" maxlength="20"></label>
+        <button type="submit" class="secondary">Salvar preço</button>
+      </div>
+      <p id="priceStatus" class="status" role="status"></p>
+    </form>
     <div id="composition" class="composition" hidden>
       <h3>Composição</h3>
       <p id="compositionHint" class="status"></p>
@@ -125,6 +137,8 @@
   const categories = new Map([['acabado', 'Produto acabado'], ['semiacabado', 'Produto semiacabado'], ['materia-prima', 'Matéria-prima']]);
   const itemForm = get('itemForm');
   const movementForm = get('movementForm');
+  const priceForm = get('priceForm');
+  const priceStatus = get('priceStatus');
   const compositionForm = get('compositionForm');
   const catalogGroups = new Map([['play', 'Playground'], ['tramp', 'Trampolim'], ['ext', 'Área Externa'], ['diversos', 'Diversos']]);
   const catalogFilter = get('catalogFilter');
@@ -149,6 +163,7 @@
   }
 
   const number = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 3});
+  const money = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
   const date = new Intl.DateTimeFormat('pt-BR', {dateStyle: 'short', timeStyle: 'short'});
   const amount = (value, unit) => number.format(value / 1000) + ' ' + unit;
   const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
@@ -169,6 +184,12 @@
     return payload;
   }
 
+  function updateInitialQuantityMode() {
+    itemForm.elements.initialQuantity.inputMode = itemForm.elements.unit.value === 'un' ? 'numeric' : 'decimal';
+  }
+
+  itemForm.elements.unit.onchange = updateInitialQuantityMode;
+
   function renderList() {
     const query = normalize(search.value);
     const visible = [...items.values()]
@@ -187,7 +208,15 @@
       button.setAttribute('aria-label', 'Abrir ' + item.name);
       button.onclick = () => openDetail(item.id);
       const actions = element('div', '', 'item-actions');
-      actions.append(element('span', amount(item.balance, item.unit), 'balance'), button);
+      actions.append(element('span', amount(item.balance, item.unit), 'balance'));
+      if (item.unitPriceCents != null) {
+        actions.append(element('span', money.format(item.unitPriceCents / 100) + ' / ' + item.unit, 'price'));
+      }
+      const entryButton = element('button', 'Adicionar ao estoque');
+      entryButton.type = 'button';
+      entryButton.setAttribute('aria-label', 'Adicionar ao estoque: ' + item.name);
+      entryButton.onclick = () => openDetail(item.id, {entry: true});
+      actions.append(entryButton, button);
       row.append(description, actions);
       return row;
     }));
@@ -281,7 +310,7 @@
   addComponent.onclick = () => addComponentRow().focus();
   compositionForm.oninput = () => { compositionStatus.textContent = ''; };
 
-  async function openDetail(id) {
+  async function openDetail(id, {entry = false} = {}) {
     const version = ++detailRequest;
     try {
       const [{item}] = await Promise.all([request('/' + id), inventoryReady]);
@@ -289,10 +318,14 @@
       selectedId = id;
       movementForm.reset();
       movementStatus.textContent = '';
+      priceStatus.textContent = '';
+      priceForm.elements.unitPrice.value = item.unitPriceCents == null
+        ? '' : (item.unitPriceCents / 100).toFixed(2).replace('.', ',');
       renderDetail(item);
       renderComposition(item);
       get('itemDetails').hidden = false;
-      detailTitle.focus();
+      if (entry) movementForm.elements.quantity.focus();
+      else detailTitle.focus();
     } catch (error) {
       if (version === detailRequest) listStatus.textContent = error.message;
     }
@@ -309,7 +342,7 @@
   toggleItem.onclick = () => {
     itemForm.hidden = !itemForm.hidden;
     toggleItem.setAttribute('aria-expanded', String(!itemForm.hidden));
-    toggleItem.textContent = itemForm.hidden ? 'Cadastrar item' : 'Fechar cadastro';
+    toggleItem.textContent = itemForm.hidden ? 'Adicionar produto' : 'Fechar cadastro';
     if (!itemForm.hidden) {
       if (filter.value) itemForm.elements.category.value = filter.value;
       itemForm.elements.name.focus();
@@ -338,9 +371,23 @@
     items.set(item.id, item);
     itemForm.reset();
     itemForm.elements.category.value = data.category;
-    get('itemStatus').textContent = 'Item cadastrado.';
+    updateInitialQuantityMode();
+    if (search.value && ![item.name, item.code].some(value => normalize(value).includes(normalize(search.value)))) {
+      search.value = '';
+    }
+    if (filter.value) filter.value = item.category;
+    catalogFilter.value = '';
+    get('itemStatus').textContent = 'Produto cadastrado.';
     renderList();
     if (item.category !== 'materia-prima') await openDetail(item.id);
+  });
+
+  submit(priceForm, priceStatus, async fields => {
+    const id = selectedId;
+    const {item} = await request('/' + id, {unitPrice: fields.get('unitPrice')}, 'PATCH');
+    items.set(id, item);
+    renderList();
+    if (selectedId === id) priceStatus.textContent = 'Preço salvo.';
   });
 
   submit(compositionForm, compositionStatus, async fields => {
