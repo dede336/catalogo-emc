@@ -13,6 +13,7 @@ const componentCategories = new Map([
 ]);
 const units = new Set(['un', 'kg', 'g', 'm', 'm²', 'm³', 'L']);
 const noStore = {'Cache-Control': 'no-store'};
+const catalogOrder = ['play', 'tramp', 'cama', 'diversos', 'ext'];
 
 function send(res, status, data, headers = {}) {
   res.writeHead(status, {...noStore, 'Content-Type': 'application/json; charset=utf-8', ...headers});
@@ -72,15 +73,22 @@ function parseUnitPrice(input = '') {
 function newItem(data, items) {
   const name = field(data.name, 120, true);
   const code = field(data.code, 40).toUpperCase();
-  const {category, unit} = data;
+  const {category, unit, area = 'internal'} = data;
   if (!categories.has(category) || !units.has(unit)) fail(400, 'Selecione uma categoria e uma unidade.');
   if (code && items.some(item => item.code === code)) fail(409, 'Já existe um item com esse código.');
   const item = {id: randomUUID(), name, code, category, unit, balance: 0, movements: [],
     unitPriceCents: parseUnitPrice(data.unitPrice)};
+  if (category === 'acabado') {
+    if (area !== 'internal' && area !== 'external') fail(400, 'Selecione a área do produto acabado.');
+    item.area = area;
+  }
   const initialQuantity = data.initialQuantity ?? '';
   if (typeof initialQuantity !== 'string' || initialQuantity.trim()) {
     const quantity = parseQuantity(initialQuantity, unit, {allowZero: true});
-    if (quantity) recordMovement(item, 'entrada', quantity, 'Saldo inicial');
+    if (quantity) {
+      checkStockMovement(item);
+      recordMovement(item, 'entrada', quantity, 'Saldo inicial');
+    }
   }
   return item;
 }
@@ -97,7 +105,7 @@ function parseQuantity(input, unit, {allowZero = false} = {}) {
 }
 
 function compositionFor(data, item, items) {
-  if (item.catalogGroup === 'ext') fail(400, 'Modelos da Área Externa já vêm prontos para montagem.');
+  if (isExternal(item)) fail(400, 'Modelos da Área Externa já vêm prontos para montagem.');
   const allowed = componentCategories.get(item.category);
   if (!allowed) fail(400, 'A composição está disponível para produtos acabados e semiacabados.');
   if (!Array.isArray(data.components) || data.components.length > 100) {
@@ -124,24 +132,58 @@ function recordMovement(item, type, quantity, note) {
   item.movements.push({type, quantity, balance, note, date: new Date().toISOString()});
 }
 
-function isMadeToOrder(item) {
-  return Boolean(item.catalogGroup && item.catalogGroup !== 'ext');
+function isExternal(item) {
+  return item.catalogGroup === 'ext' || item.area === 'external';
+}
+
+function itemAvailability(item) {
+  const external = isExternal(item);
+  const madeToOrder = !external && Boolean(item.catalogGroup || item.area === 'internal');
+  return {external, madeToOrder};
+}
+
+function checkStockMovement(item) {
+  if (itemAvailability(item).madeToOrder) {
+    fail(400, 'Este modelo é produzido sob encomenda, sem movimentação de estoque.');
+  }
+}
+
+function registerFinishedProducts(items) {
+  const counters = {AE: 0, AI: 0};
+  for (const item of items) {
+    const match = item.registrationCode?.match(/^(AE|AI)(\d+)$/);
+    if (match) counters[match[1]] = Math.max(counters[match[1]], Number(match[2]));
+  }
+  let changed = false;
+  for (const item of items) {
+    if (item.category !== 'acabado' || item.registrationCode) continue;
+    const prefix = isExternal(item) ? 'AE' : 'AI';
+    item.registrationCode = prefix + String(++counters[prefix]).padStart(2, '0');
+    changed = true;
+  }
+  return changed;
 }
 
 function itemSummary(item) {
-  const {id, name, code, category, unit, balance, catalogGroup, unitPriceCents} = item;
-  return {id, name, code, category, unit, balance, catalogGroup, unitPriceCents, madeToOrder: isMadeToOrder(item)};
+  const {id, name, code, registrationCode, category, unit, balance, catalogGroup, unitPriceCents} = item;
+  return {id, name, code, registrationCode, category, unit, balance, catalogGroup, unitPriceCents,
+    ...itemAvailability(item)};
 }
 
 function createInventoryHandler({root, accounts, directory = path.join(os.homedir(), '.config', 'catalogo-emc')}) {
   const file = path.join(directory, 'inventory.json');
   let queue = Promise.resolve();
   let catalog;
+  let registration;
 
   function catalogItems() {
     catalog ??= fs.readFile(path.join(root, 'index.html'), 'utf8').then(html => {
       const products = catalogProducts(html, {admin: true}, {includeUnpriced: true});
-      return new Map([...products.values()].map(({id, name}) => {
+      const ordered = [...products.values()].sort((a, b) => {
+        const group = id => catalogOrder.indexOf(id.split('-')[0]);
+        return group(a.id) - group(b.id) || a.id.localeCompare(b.id, 'pt-BR', {numeric: true});
+      });
+      return new Map(ordered.map(({id, name}) => {
         const catalogGroup = id === 'cama-2m' ? 'play' : id.split('-')[0];
         return [id, {id, name, code: id.toUpperCase(), category: 'acabado', unit: 'un', catalogGroup}];
       }));
@@ -168,7 +210,9 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
   function change(update) {
     const work = queue.then(async () => {
       const items = await load();
-      const result = update(items);
+      const result = update?.(items);
+      const registered = registerFinishedProducts(items);
+      if (!update && !registered) return;
       await fs.mkdir(directory, {recursive: true, mode: 0o700});
       const temporary = file + '.' + randomUUID() + '.tmp';
       try {
@@ -203,24 +247,37 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
       const allowed = page ? ['GET', 'HEAD'] : list ? ['GET', 'POST'] : ['GET', 'POST', 'PUT', 'PATCH'];
       if (!allowed.includes(req.method)) {
         send(res, 405, {error: 'Método inválido.'}, {Allow: allowed.join(', ')});
-      } else if (page) {
+        return true;
+      }
+      if (page) {
         const content = await fs.readFile(path.join(root, 'estoque.html'));
         res.writeHead(200, {...noStore, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': content.length});
         res.end(req.method === 'HEAD' ? undefined : content);
-      } else if (list && req.method === 'GET') {
+        return true;
+      }
+
+      if (req.method === 'GET') {
+        registration ??= change().catch(error => {
+          registration = undefined;
+          throw error;
+        });
+        await registration;
+      }
+
+      if (list && req.method === 'GET') {
         send(res, 200, {items: (await load()).map(itemSummary)});
       } else if (list) {
         const data = await readData(req);
         const item = await change(items => {
           const entry = newItem(data, items);
           items.push(entry);
-          return itemSummary(entry);
+          return entry;
         });
-        send(res, 201, {item});
+        send(res, 201, {item: itemSummary(item)});
       } else if (req.method === 'GET') {
         const item = (await load()).find(entry => entry.id === detail[1]);
         if (!item) fail(404, 'Item não encontrado.');
-        send(res, 200, {item: {...item, madeToOrder: isMadeToOrder(item)}});
+        send(res, 200, {item: {...item, ...itemAvailability(item)}});
       } else {
         const data = await readData(req);
         const item = await change(items => {
@@ -232,14 +289,14 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
             if (typeof data.unitPrice !== 'string') fail(400, 'Informe o preço unitário.');
             entry.unitPriceCents = parseUnitPrice(data.unitPrice);
           } else {
-            if (isMadeToOrder(entry)) fail(400, 'Este modelo é produzido sob encomenda, sem movimentação de estoque.');
+            checkStockMovement(entry);
             const {type} = data;
             if (!['entrada', 'saida'].includes(type)) fail(400, 'Selecione entrada ou saída.');
             recordMovement(entry, type, parseQuantity(data.quantity, entry.unit), field(data.note, 300));
           }
           return entry;
         });
-        send(res, req.method === 'POST' ? 201 : 200, {item: {...item, madeToOrder: isMadeToOrder(item)}});
+        send(res, req.method === 'POST' ? 201 : 200, {item: {...item, ...itemAvailability(item)}});
       }
     } catch (error) {
       if (!error.status) console.error('Falha no estoque EMC:', error.message);

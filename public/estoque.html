@@ -68,6 +68,12 @@
         <label>Nome do item<input name="name" maxlength="120" required></label>
         <label>Código (opcional)<input name="code" maxlength="40"></label>
         <label>Tipo de produto<select name="category" required><option value="">Selecione o tipo</option></select></label>
+        <label id="itemArea" hidden>Área
+          <select name="area">
+            <option value="internal">Área Interna</option>
+            <option value="external">Área Externa</option>
+          </select>
+        </label>
         <label>Unidade
           <select name="unit" required>
             <option value="un">Unidade (un)</option>
@@ -79,14 +85,14 @@
             <option value="L">Litro (L)</option>
           </select>
         </label>
-        <label>Saldo inicial (opcional)<input name="initialQuantity" inputmode="numeric" maxlength="13" placeholder="0"></label>
+        <label id="initialStock">Saldo inicial (opcional)<input name="initialQuantity" inputmode="numeric" maxlength="13" placeholder="0"></label>
         <label>Preço unitário em R$ (opcional)<input name="unitPrice" inputmode="decimal" maxlength="20" placeholder="0,00"></label>
       </div>
       <button type="submit">Salvar produto</button>
       <p id="itemStatus" class="status" role="status"></p>
     </form>
     <div class="fields">
-      <label>Buscar item<input id="search" type="search" placeholder="Nome ou código"></label>
+      <label>Buscar item<input id="search" type="search" placeholder="Nome, registro ou código"></label>
       <label>Categoria<select id="category"><option value="">Todas as categorias</option></select></label>
       <label>Catálogo<select id="catalogFilter"><option value="">Todos os itens</option></select></label>
     </div>
@@ -99,6 +105,7 @@
       <h2 id="detailTitle" tabindex="-1"></h2>
       <button id="closeDetail" type="button" class="secondary">Fechar item</button>
     </div>
+    <p id="registrationCode" class="status" hidden></p>
     <p id="detailBalance" class="balance"></p>
     <p id="orderNote" class="status" hidden>Sob encomenda. A produção acompanha a venda.</p>
     <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem. Registre a entrada quando chegar.</p>
@@ -197,19 +204,35 @@
 
   itemForm.elements.unit.onchange = updateInitialQuantityMode;
 
+  function updateItemArea() {
+    const finished = itemForm.elements.category.value === 'acabado';
+    const internal = finished && itemForm.elements.area.value === 'internal';
+    get('itemArea').hidden = !finished;
+    itemForm.elements.area.disabled = !finished;
+    get('initialStock').hidden = internal;
+    itemForm.elements.initialQuantity.disabled = internal;
+  }
+
+  itemForm.elements.category.onchange = itemForm.elements.area.onchange = updateItemArea;
+
+  function matchesItem(item, query) {
+    return !query || [item.name, item.code, item.registrationCode ?? ''].some(value => normalize(value).includes(query));
+  }
+
   function renderList() {
     const query = normalize(search.value);
     const visible = [...items.values()]
       .filter(item => (!filter.value || item.category === filter.value) &&
-        (!catalogFilter.value || item.catalogGroup === catalogFilter.value) &&
-        (!query || [item.name, item.code].some(value => normalize(value).includes(query))))
+        (!catalogFilter.value || (item.external ? 'ext' : item.catalogGroup) === catalogFilter.value) &&
+        matchesItem(item, query))
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     get('items').replaceChildren(...visible.map(item => {
       const row = element('li');
       const description = element('div', '', 'item-info');
       description.append(element('strong', item.name),
-        element('small', [item.code, categories.get(item.category), catalogGroups.get(item.catalogGroup),
-          item.catalogGroup === 'ext' && 'Pronto para montagem'].filter(Boolean).join(' · ')));
+        element('small', [item.registrationCode && 'Registro ' + item.registrationCode, item.code,
+          categories.get(item.category), catalogGroups.get(item.external ? 'ext' : item.catalogGroup),
+          item.external && 'Pronto para montagem'].filter(Boolean).join(' · ')));
       const button = element('button', 'Abrir', 'secondary');
       button.type = 'button';
       button.setAttribute('aria-label', 'Abrir ' + item.name);
@@ -237,7 +260,10 @@
 
   function renderDetail(item) {
     detailTitle.textContent = item.name;
-    get('assemblyNote').hidden = item.catalogGroup !== 'ext';
+    get('assemblyNote').hidden = !item.external;
+    const registration = get('registrationCode');
+    registration.hidden = !item.registrationCode;
+    registration.textContent = item.registrationCode ? 'Registro ' + item.registrationCode : '';
     get('orderNote').hidden = !item.madeToOrder;
     const balance = get('detailBalance');
     balance.hidden = item.madeToOrder;
@@ -305,7 +331,7 @@
   }
 
   function renderComposition(item) {
-    const visible = item.category !== 'materia-prima' && item.catalogGroup !== 'ext';
+    const visible = item.category !== 'materia-prima' && !item.external;
     get('composition').hidden = !visible;
     compositionStatus.textContent = '';
     componentRows.replaceChildren();
@@ -361,6 +387,7 @@
     toggleItem.textContent = open ? 'Fechar cadastro' : 'Adicionar produto';
     if (open) {
       if (category) itemForm.elements.category.value = category;
+      updateItemArea();
       itemForm.elements.name.focus();
     }
   }
@@ -391,10 +418,10 @@
     items.set(item.id, item);
     itemForm.reset();
     itemForm.elements.category.value = data.category;
+    if (data.area) itemForm.elements.area.value = data.area;
     updateInitialQuantityMode();
-    if (search.value && ![item.name, item.code].some(value => normalize(value).includes(normalize(search.value)))) {
-      search.value = '';
-    }
+    updateItemArea();
+    if (!matchesItem(item, normalize(search.value))) search.value = '';
     if (filter.value) filter.value = item.category;
     catalogFilter.value = '';
     get('itemStatus').textContent = 'Produto cadastrado.';
