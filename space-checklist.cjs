@@ -29,12 +29,15 @@ function addAccountNavigation(data) {
   const html = gunzipSync(data).toString('utf8');
   const backLink = /<a\b((?:[^<>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a\s*>/gi;
   const href = /\s+href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
-  const accountButton = '<a class="space-checklist-account" href="/conta">← Minha conta</a>';
+  const accountButton = '<a class="space-checklist-account" href="/conta">' +
+    '<img data-account-icon src="/assets/nav-user-space.png" width="22" height="22" alt="">Minha conta</a>';
   const accountStyle = '<style>.space-checklist-account[href="/conta"]{box-sizing:border-box;display:inline-flex;' +
-    'align-items:center;justify-content:center;min-height:44px;padding:.55rem .95rem;border:1px solid #173d72;' +
+    'align-items:center;justify-content:center;gap:.5rem;min-height:44px;padding:.55rem .95rem;border:1px solid #173d72;' +
     'border-radius:.55rem;background:#173d72;color:#fff;font:700 1rem system-ui,sans-serif;text-decoration:none}' +
+    '.space-checklist-account img{display:block;width:22px;height:22px;object-fit:contain;flex:none}' +
     '.space-checklist-account:hover{background:#23518e}.space-checklist-account:focus-visible{' +
-    'outline:2px solid #173d72;outline-offset:3px}@media print{.space-checklist-account{display:none!important}}</style>';
+    'outline:2px solid #173d72;outline-offset:3px}@media print{.space-checklist-account{display:none!important}}</style>' +
+    '<script src="/account-icon.js" defer></script>';
   const replaced = html.replace(backLink,(link,attributes,content)=>{
     const label = content.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ');
     const target = attributes.match(href)?.[0];

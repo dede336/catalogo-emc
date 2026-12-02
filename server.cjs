@@ -55,6 +55,11 @@ const publicPages = new Map([
 ]);
 const publicAssets = new Set([
  '/entradas.css',
+ '/account-icon.js',
+ '/assets/nav-sales.png',
+ '/assets/nav-user-admin.png',
+ '/assets/nav-user-emc.png',
+ '/assets/nav-user-space.png',
  '/assets/f1ac55cd8529aafd7b72d878.png',
  '/assets/space-power-jump-logo.png'
 ]);
