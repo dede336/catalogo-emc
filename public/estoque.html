@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estoque EMC</title>
+<style>
+  :root{color-scheme:dark;--bg:#10232e;--panel:#233946;--field:#142a36;--line:#63818f;--text:#f4f8fa;--muted:#c8d8e1;--accent:#a8d960}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--text);font:1rem/1.5 system-ui,sans-serif}
+  main{width:min(70rem,100%);margin:auto;padding:clamp(1rem,4vw,2.5rem)}
+  a{color:inherit}
+  h1{font-size:clamp(1.9rem,5vw,2.5rem);margin:.65rem 0 1.1rem}
+  h2{font-size:1.35rem;margin:0}
+  h3{font-size:1.12rem;margin:0}
+  section{background:var(--panel);border-radius:.9rem;padding:clamp(1rem,3vw,1.6rem);margin-top:1rem}
+  .heading{display:flex;gap:.75rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.8rem;margin-top:.9rem}
+  label{display:grid;gap:.3rem;font-weight:600;min-width:0}
+  input,select,button{font:inherit;border-radius:.5rem;min-height:2.75rem;padding:.48rem .7rem}
+  input,select{color:var(--text);background:var(--field);border:1px solid var(--line);width:100%}
+  button{border:1px solid transparent;background:var(--accent);color:var(--bg);font-weight:700;cursor:pointer}
+  button.secondary{background:#dce8ee;color:var(--bg)}
+  button:disabled{opacity:.55;cursor:default}
+  button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  form>button{margin-top:.9rem}
+  .status{color:var(--muted);margin:.65rem 0 0}
+  .status:empty{display:none}
+  .items{list-style:none;margin:.75rem 0 0;padding:0}
+  .items li{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.7rem 0;border-bottom:1px solid var(--line)}
+  .item-info{min-width:0;overflow-wrap:anywhere}
+  .item-info small{display:block;color:var(--muted)}
+  .item-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.6rem}
+  .balance{color:var(--accent);font-weight:700}
+  .history{list-style:none;padding:0;margin:0}
+  .history li{border-bottom:1px solid var(--line);padding:.6rem 0;overflow-wrap:anywhere}
+  .movement-info{color:var(--muted)}
+  .history-title{margin-top:1.25rem}
+</style>
+</head>
+<body>
+<main>
+  <a href="/conta">← Minha conta</a>
+  <h1>Estoque EMC</h1>
+
+  <section aria-labelledby="stockTitle">
+    <div class="heading">
+      <h2 id="stockTitle">Itens em estoque</h2>
+      <button id="toggleItem" type="button" aria-controls="itemForm" aria-expanded="false">Cadastrar item</button>
+    </div>
+    <form id="itemForm" hidden>
+      <div class="fields">
+        <label>Nome do item<input name="name" maxlength="120" required></label>
+        <label>Código (opcional)<input name="code" maxlength="40"></label>
+        <label>Categoria<select name="category" required></select></label>
+        <label>Unidade
+          <select name="unit" required>
+            <option value="un">Unidade (un)</option>
+            <option value="kg">Quilograma (kg)</option>
+            <option value="g">Grama (g)</option>
+            <option value="m">Metro (m)</option>
+            <option value="m²">Metro quadrado (m²)</option>
+            <option value="m³">Metro cúbico (m³)</option>
+            <option value="L">Litro (L)</option>
+          </select>
+        </label>
+      </div>
+      <button type="submit">Salvar item</button>
+      <p id="itemStatus" class="status" role="status"></p>
+    </form>
+    <div class="fields">
+      <label>Buscar item<input id="search" type="search" placeholder="Nome ou código"></label>
+      <label>Categoria<select id="category"><option value="">Todas as categorias</option></select></label>
+    </div>
+    <p id="listStatus" class="status" role="status">Carregando estoque…</p>
+    <ul id="items" class="items"></ul>
+  </section>
+
+  <section id="itemDetails" aria-labelledby="detailTitle" hidden>
+    <div class="heading">
+      <h2 id="detailTitle" tabindex="-1"></h2>
+      <button id="closeDetail" type="button" class="secondary">Fechar item</button>
+    </div>
+    <p id="detailBalance" class="balance"></p>
+    <form id="movementForm">
+      <div class="fields">
+        <label>Movimentação
+          <select name="type"><option value="entrada">Entrada</option><option value="saida">Saída</option></select>
+        </label>
+        <label>Quantidade<input name="quantity" inputmode="decimal" maxlength="13" required></label>
+        <label>Observação (opcional)<input name="note" maxlength="300"></label>
+      </div>
+      <button type="submit">Registrar movimentação</button>
+    </form>
+    <p id="movementStatus" class="status" role="status"></p>
+    <h3 class="history-title">Histórico de movimentações</h3>
+    <p id="historyEmpty" class="status">Nenhuma movimentação registrada.</p>
+    <ul id="movements" class="history"></ul>
+  </section>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const categories = new Map([['acabado', 'Produto acabado'], ['semiacabado', 'Produto semiacabado'], ['materia-prima', 'Matéria-prima']]);
+  const itemForm = get('itemForm');
+  const movementForm = get('movementForm');
+  const filter = get('category');
+  const search = get('search');
+  const toggleItem = get('toggleItem');
+  const detailTitle = get('detailTitle');
+  const listStatus = get('listStatus');
+  const movementStatus = get('movementStatus');
+  const items = new Map();
+  let selectedId;
+  let detailRequest = 0;
+
+  for (const [value, label] of categories) {
+    filter.add(new Option(label, value));
+    itemForm.elements.category.add(new Option(label, value));
+  }
+
+  const number = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 3});
+  const date = new Intl.DateTimeFormat('pt-BR', {dateStyle: 'short', timeStyle: 'short'});
+  const amount = (value, unit) => number.format(value / 1000) + ' ' + unit;
+  const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  async function request(path = '', data) {
+    const options = data ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)} : {};
+    const response = await fetch('/api/estoque' + path, options);
+    if (response.status === 401 || response.status === 403) location.assign('/conta');
+    const payload = await response.json();
+    if (!response.ok) throw Error(payload.error);
+    return payload;
+  }
+
+  function renderList() {
+    const query = normalize(search.value);
+    const visible = [...items.values()]
+      .filter(item => (!filter.value || item.category === filter.value) &&
+        (!query || [item.name, item.code].some(value => normalize(value).includes(query))))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    get('items').replaceChildren(...visible.map(item => {
+      const row = element('li');
+      const description = element('div', '', 'item-info');
+      description.append(element('strong', item.name),
+        element('small', [item.code, categories.get(item.category)].filter(Boolean).join(' · ')));
+      const button = element('button', 'Abrir', 'secondary');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Abrir ' + item.name);
+      button.onclick = () => openDetail(item.id);
+      const actions = element('div', '', 'item-actions');
+      actions.append(element('span', amount(item.balance, item.unit), 'balance'), button);
+      row.append(description, actions);
+      return row;
+    }));
+    listStatus.textContent = visible.length ? '' : filter.value || query ? 'Nenhum item encontrado.' : 'Nenhum item cadastrado.';
+  }
+
+  function renderDetail(item) {
+    detailTitle.textContent = item.name;
+    get('detailBalance').textContent = 'Saldo atual: ' + amount(item.balance, item.unit);
+    movementForm.elements.quantity.inputMode = item.unit === 'un' ? 'numeric' : 'decimal';
+    get('historyEmpty').hidden = Boolean(item.movements.length);
+    get('movements').replaceChildren(...item.movements.slice().reverse().map(movement => {
+      const row = element('li');
+      const label = movement.type === 'entrada' ? 'Entrada' : 'Saída';
+      row.append(element('strong', label + ' · ' + amount(movement.quantity, item.unit)),
+        element('div', date.format(new Date(movement.date)) + ' · Saldo: ' + amount(movement.balance, item.unit), 'movement-info'));
+      if (movement.note) row.append(element('div', movement.note));
+      return row;
+    }));
+  }
+
+  async function openDetail(id) {
+    const version = ++detailRequest;
+    try {
+      const {item} = await request('/' + id);
+      if (version !== detailRequest) return;
+      selectedId = id;
+      movementForm.reset();
+      movementStatus.textContent = '';
+      renderDetail(item);
+      get('itemDetails').hidden = false;
+      detailTitle.focus();
+    } catch (error) {
+      if (version === detailRequest) listStatus.textContent = error.message;
+    }
+  }
+
+  get('closeDetail').onclick = () => {
+    detailRequest++;
+    selectedId = null;
+    get('itemDetails').hidden = true;
+    search.focus();
+  };
+  search.oninput = filter.onchange = renderList;
+
+  toggleItem.onclick = () => {
+    itemForm.hidden = !itemForm.hidden;
+    toggleItem.setAttribute('aria-expanded', String(!itemForm.hidden));
+    toggleItem.textContent = itemForm.hidden ? 'Cadastrar item' : 'Fechar cadastro';
+    if (!itemForm.hidden) {
+      if (filter.value) itemForm.elements.category.value = filter.value;
+      itemForm.elements.name.focus();
+    }
+  };
+
+  function submit(form, status, save) {
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const button = form.querySelector('button[type="submit"]');
+      button.disabled = true;
+      status.textContent = 'Salvando…';
+      try {
+        await save(Object.fromEntries(new FormData(form)));
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+
+  submit(itemForm, get('itemStatus'), async data => {
+    const {item} = await request('', data);
+    items.set(item.id, item);
+    itemForm.reset();
+    itemForm.elements.category.value = data.category;
+    get('itemStatus').textContent = 'Item cadastrado.';
+    renderList();
+  });
+
+  submit(movementForm, movementStatus, async data => {
+    const id = selectedId;
+    const {item} = await request('/' + id, data);
+    items.set(id, item);
+    renderList();
+    if (selectedId === id) {
+      movementForm.elements.quantity.value = '';
+      movementForm.elements.note.value = '';
+      renderDetail(item);
+      movementStatus.textContent = 'Movimentação registrada.';
+    }
+  });
+
+  request().then(data => {
+    for (const item of data.items) if (!items.has(item.id)) items.set(item.id, item);
+    renderList();
+  }).catch(error => { listStatus.textContent = error.message; });
+</script>
+</body>
+</html>

@@ -53,6 +53,7 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
   <a id="emcLink" class="button account-area" href="/emc"><img src="/assets/f1ac55cd8529aafd7b72d878.png" alt="">Catálogo EMC</a>
   <a id="spaceLink" class="button account-area" href="/space-jump/checklist"><img src="/assets/space-power-jump-logo.png" alt="">Checklist Space</a>
   <a id="salesLink" class="button" href="/vendas">Vendas</a>
+  <a id="inventoryLink" class="button" href="/estoque" hidden>Estoque</a>
   <button id="logout" class="secondary" type="button">Sair</button>
 </div>
 <section id="administration" hidden>
@@ -153,6 +154,7 @@ a.account-area{display:inline-flex;align-items:center;gap:.6rem;background:#1528
     get('emcLink').hidden = role==='space';
     get('spaceLink').hidden = role==='emc';
     get('salesLink').hidden = role==='space';
+    get('inventoryLink').hidden = role!=='admin';
     get('administration').hidden = role!=='admin';
     if (role==='admin') refresh();
   }
