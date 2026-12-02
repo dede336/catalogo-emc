@@ -29,19 +29,28 @@ function addAccountNavigation(data) {
   const html = gunzipSync(data).toString('utf8');
   const backLink = /<a\b((?:[^<>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a\s*>/gi;
   const href = /\s+href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
+  const accountButton = '<a class="space-checklist-account" href="/conta">← Minha conta</a>';
+  const accountStyle = '<style>.space-checklist-account[href="/conta"]{box-sizing:border-box;display:inline-flex;' +
+    'align-items:center;justify-content:center;min-height:44px;padding:.55rem .95rem;border:1px solid #173d72;' +
+    'border-radius:.55rem;background:#173d72;color:#fff;font:700 1rem system-ui,sans-serif;text-decoration:none}' +
+    '.space-checklist-account:hover{background:#23518e}.space-checklist-account:focus-visible{' +
+    'outline:2px solid #173d72;outline-offset:3px}@media print{.space-checklist-account{display:none!important}}</style>';
   const replaced = html.replace(backLink,(link,attributes,content)=>{
     const label = content.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ');
-    if (!href.test(attributes) || !/voltar\s+ao\s+space\s+power\s+jump/i.test(label)) return link;
-    return '<a'+attributes.replace(href,' href="/conta"')+'>← Minha conta</a>';
+    const target = attributes.match(href)?.[0];
+    const existingAccountLink = target && /(?:["']|=)\/conta(?:["']|$)/i.test(target) && /minha\s+conta/i.test(label);
+    if (!target || (!existingAccountLink && !/voltar\s+ao\s+space\s+power\s+jump/i.test(label))) return link;
+    return accountButton;
   });
-  if (replaced!==html) return gzipSync(replaced);
-  const nav = '<nav class="emc-checklist-account" aria-label="Conta" style="display:flex;justify-content:flex-end;padding:.65rem 1rem">' +
-    '<a href="/conta" style="display:inline-block;padding:.6rem .85rem;border-radius:.5rem;background:#263c49;color:#fff;font:600 1rem system-ui,sans-serif;text-decoration:none">Minha conta</a></nav>';
+  const nav = '<nav aria-label="Conta" style="display:flex;justify-content:flex-end;padding:.65rem 1rem">' +
+    accountButton + '</nav>';
   const body = /<body\b(?:[^<>"']|"[^"]*"|'[^']*')*>/i;
-  const withNavigation = body.test(html)
+  const withNavigation = replaced!==html ? replaced : body.test(html)
     ? html.replace(body, tag=>tag+nav)
-    : html.replace(/<\/head>/i, tag=>tag+nav);
-  return gzipSync(withNavigation);
+    : nav+html;
+  return gzipSync(/<\/head>/i.test(withNavigation)
+    ? withNavigation.replace(/<\/head>/i, tag=>accountStyle+tag)
+    : accountStyle+withNavigation);
 }
 
 function createSpaceChecklistHandler({accountRole=()=>null}={}) {

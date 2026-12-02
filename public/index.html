@@ -4698,6 +4698,34 @@ for (const modelId of ['tramp1', 'tramp2', 'tramp3', 'tramp4', 'tramp5', 'tramp6
   align-items: center;
   gap: clamp(8px, 2vw, 16px);
 }
+#catalogo .emc-catalog-actions .emc-home-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 84px;
+  padding: .5rem .85rem;
+  border: 1px solid #a1f2f5;
+  border-radius: 8px;
+  background: #223f51;
+  color: #f3fbfd;
+  text-align: center;
+}
+#catalogo .emc-catalog-actions .emc-home-link:hover {
+  background: #2c5165;
+  text-decoration: none;
+}
+#catalogo .emc-catalog-actions .emc-home-link:focus-visible {
+  outline: 2px solid #a1f2f5;
+  outline-offset: 3px;
+}
+@media (max-width: 36rem) {
+  #catalogo .top { flex-wrap: wrap; gap: 10px; }
+  #catalogo .emc-catalog-actions { width: 100%; gap: 8px; }
+  #catalogo .emc-catalog-actions .emc-home-link { flex: 1 1 auto; min-width: 0; }
+  #catalogo .emc-catalog-actions button { flex: 0 0 44px; }
+}
 .emc-home-link {
   color: #a1f2f5;
   font: 700 clamp(12px, 2.6vw, 15px) system-ui, sans-serif;
