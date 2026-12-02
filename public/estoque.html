@@ -79,6 +79,7 @@
     <div class="fields">
       <label>Buscar item<input id="search" type="search" placeholder="Nome ou código"></label>
       <label>Categoria<select id="category"><option value="">Todas as categorias</option></select></label>
+      <label>Catálogo<select id="catalogFilter"><option value="">Todos os itens</option></select></label>
     </div>
     <p id="listStatus" class="status" role="status">Carregando estoque…</p>
     <ul id="items" class="items"></ul>
@@ -90,6 +91,7 @@
       <button id="closeDetail" type="button" class="secondary">Fechar item</button>
     </div>
     <p id="detailBalance" class="balance"></p>
+    <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem</p>
     <div id="composition" class="composition" hidden>
       <h3>Composição</h3>
       <p id="compositionHint" class="status"></p>
@@ -124,6 +126,9 @@
   const itemForm = get('itemForm');
   const movementForm = get('movementForm');
   const compositionForm = get('compositionForm');
+  const catalogGroups = new Map([['play', 'Playground'], ['tramp', 'Trampolim'], ['ext', 'Área Externa'], ['diversos', 'Diversos']]);
+  const catalogFilter = get('catalogFilter');
+  for (const [value, label] of catalogGroups) catalogFilter.add(new Option(label, value));
   const componentRows = get('componentRows');
   const addComponent = get('addComponent');
   const compositionStatus = get('compositionStatus');
@@ -168,13 +173,15 @@
     const query = normalize(search.value);
     const visible = [...items.values()]
       .filter(item => (!filter.value || item.category === filter.value) &&
+        (!catalogFilter.value || item.catalogGroup === catalogFilter.value) &&
         (!query || [item.name, item.code].some(value => normalize(value).includes(query))))
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     get('items').replaceChildren(...visible.map(item => {
       const row = element('li');
       const description = element('div', '', 'item-info');
       description.append(element('strong', item.name),
-        element('small', [item.code, categories.get(item.category)].filter(Boolean).join(' · ')));
+        element('small', [item.code, categories.get(item.category), catalogGroups.get(item.catalogGroup),
+          item.catalogGroup === 'ext' && 'Pronto para montagem'].filter(Boolean).join(' · ')));
       const button = element('button', 'Abrir', 'secondary');
       button.type = 'button';
       button.setAttribute('aria-label', 'Abrir ' + item.name);
@@ -184,11 +191,13 @@
       row.append(description, actions);
       return row;
     }));
-    listStatus.textContent = visible.length ? '' : filter.value || query ? 'Nenhum item encontrado.' : 'Nenhum item cadastrado.';
+    const filtering = filter.value || catalogFilter.value || query;
+    listStatus.textContent = visible.length ? '' : filtering ? 'Nenhum item encontrado.' : 'Nenhum item cadastrado.';
   }
 
   function renderDetail(item) {
     detailTitle.textContent = item.name;
+    get('assemblyNote').hidden = item.catalogGroup !== 'ext';
     get('detailBalance').textContent = 'Saldo atual: ' + amount(item.balance, item.unit);
     movementForm.elements.quantity.inputMode = item.unit === 'un' ? 'numeric' : 'decimal';
     get('historyEmpty').hidden = Boolean(item.movements.length);
@@ -251,7 +260,7 @@
   }
 
   function renderComposition(item) {
-    const visible = item.category !== 'materia-prima';
+    const visible = item.category !== 'materia-prima' && item.catalogGroup !== 'ext';
     get('composition').hidden = !visible;
     compositionStatus.textContent = '';
     componentRows.replaceChildren();
@@ -295,7 +304,7 @@
     get('itemDetails').hidden = true;
     search.focus();
   };
-  search.oninput = filter.onchange = renderList;
+  search.oninput = filter.onchange = catalogFilter.onchange = renderList;
 
   toggleItem.onclick = () => {
     itemForm.hidden = !itemForm.hidden;

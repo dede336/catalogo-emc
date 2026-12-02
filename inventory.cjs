@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const {randomUUID} = require('node:crypto');
+const {catalogProducts} = require('./sales.cjs');
 
 const categories = new Set(['acabado', 'semiacabado', 'materia-prima']);
 const componentCategories = new Map([
@@ -75,6 +76,7 @@ function parseQuantity(input, unit) {
 }
 
 function compositionFor(data, item, items) {
+  if (item.catalogGroup === 'ext') fail(400, 'Modelos da Área Externa já vêm prontos para montagem.');
   const allowed = componentCategories.get(item.category);
   if (!allowed) fail(400, 'A composição está disponível para produtos acabados e semiacabados.');
   if (!Array.isArray(data.components) || data.components.length > 100) {
@@ -103,21 +105,40 @@ function movementFor(data, item) {
 }
 
 function itemSummary(item) {
-  const {id, name, code, category, unit, balance} = item;
-  return {id, name, code, category, unit, balance};
+  const {id, name, code, category, unit, balance, catalogGroup} = item;
+  return {id, name, code, category, unit, balance, catalogGroup};
 }
 
 function createInventoryHandler({root, accounts, directory = path.join(os.homedir(), '.config', 'catalogo-emc')}) {
   const file = path.join(directory, 'inventory.json');
   let queue = Promise.resolve();
+  let catalog;
+
+  function catalogItems() {
+    catalog ??= fs.readFile(path.join(root, 'index.html'), 'utf8').then(html => {
+      const products = catalogProducts(html, {admin: true}, {includeUnpriced: true});
+      return new Map([...products.values()].map(({id, name}) => {
+        const catalogGroup = id === 'cama-2m' ? 'play' : id.split('-')[0];
+        return [id, {id, name, code: id.toUpperCase(), category: 'acabado', unit: 'un', catalogGroup}];
+      }));
+    }).catch(error => {
+      catalog = undefined;
+      throw error;
+    });
+    return catalog;
+  }
 
   async function load() {
-    try {
-      return JSON.parse(await fs.readFile(file, 'utf8'));
-    } catch (error) {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    }
+    const [models, stored] = await Promise.all([
+      catalogItems(),
+      fs.readFile(file, 'utf8').then(JSON.parse).catch(error => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      })
+    ]);
+    const items = new Map([...models].map(([id, model]) => [id, {...model, balance: 0, movements: []}]));
+    for (const item of stored) items.set(item.id, {...item, ...models.get(item.id)});
+    return [...items.values()];
   }
 
   function change(update) {
@@ -141,7 +162,7 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
   return async function handle(req, res, pathname) {
     const page = pathname === '/estoque' || pathname === '/estoque/' || pathname === '/estoque.html';
     const list = pathname === '/api/estoque';
-    const detail = pathname.match(/^\/api\/estoque\/([a-f0-9-]{36})$/);
+    const detail = pathname.match(/^\/api\/estoque\/([a-f0-9-]{36}|(?:play|tramp|ext)-\d+|cama-2m|diversos-playground-baby)$/);
     if (!page && !list && !detail) return false;
 
     const session = accounts.session(req);

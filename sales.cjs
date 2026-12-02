@@ -54,7 +54,7 @@ function cardImages(card) {
   return [...new Set([first,second].filter(value=>value && assets.test(value)))].map(value=>'/'+value.replace(/^\//,''));
 }
 
-function catalogProducts(html,access,{includeImages=false}={}) {
+function catalogProducts(html,access,{includeImages=false,includeUnpriced=false}={}) {
   const products=new Map();
   const patterns=[
     [/\bid="abrirModelo(\d+)"/,'play-','Playground Modelo '],
@@ -63,8 +63,8 @@ function catalogProducts(html,access,{includeImages=false}={}) {
   ];
   for (const [,attributes,card] of html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
     const amount=card.match(/class="emc-card-price">R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})<\/span>/)?.[1];
-    if (!amount) continue;
-    const priceCents=Number(amount.replace(/[.,]/g,''));
+    if (!amount && !includeUnpriced) continue;
+    const priceCents=amount ? Number(amount.replace(/[.,]/g,'')) : null;
     const productDetails=includeImages?{priceCents,images:cardImages(card)}:{priceCents};
     for (const [pattern,prefix,label] of patterns) {
       const number=attributes.match(pattern)?.[1];
