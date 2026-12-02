@@ -80,6 +80,7 @@
             <option value="kg">Quilograma (kg)</option>
             <option value="g">Grama (g)</option>
             <option value="m">Metro (m)</option>
+            <option value="mm">Milímetro (mm)</option>
             <option value="m²">Metro quadrado (m²)</option>
             <option value="m³">Metro cúbico (m³)</option>
             <option value="L">Litro (L)</option>
@@ -108,7 +109,7 @@
     <p id="registrationCode" class="status" hidden></p>
     <p id="detailBalance" class="balance"></p>
     <p id="orderNote" class="status" hidden>Sob encomenda. A produção acompanha a venda.</p>
-    <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem. Registre a entrada quando chegar.</p>
+    <p id="assemblyNote" class="status" hidden>Área Externa · Pronto para montagem</p>
     <form id="priceForm" class="price-form">
       <div class="fields">
         <label>Preço unitário em R$<input name="unitPrice" inputmode="decimal" maxlength="20"></label>
@@ -133,14 +134,30 @@
         <label>Movimentação
           <select name="type"><option value="entrada">Entrada</option><option value="saida">Saída</option></select>
         </label>
-        <label>Quantidade<input name="quantity" inputmode="decimal" maxlength="13" required></label>
+        <label id="entryMode">Como recebeu o material
+          <select name="entryMode">
+            <option value="direct">Na unidade de estoque</option>
+            <option value="packaging">Em embalagens</option>
+            <option id="weightOption" value="weight" hidden disabled>Por peso, de kg para mm</option>
+          </select>
+        </label>
+        <label id="directQuantity">Quantidade<input name="quantity" inputmode="decimal" maxlength="13" required></label>
         <label>Observação (opcional)<input name="note" maxlength="300"></label>
+      </div>
+      <div id="packageFields" class="fields" hidden>
+        <label>Tipo de embalagem<input name="packageName" value="Caixa" maxlength="40" required disabled></label>
+        <label>Número de embalagens<input name="packageCount" inputmode="numeric" maxlength="9" required disabled></label>
+        <label><span id="packageQuantityLabel">Quantidade por embalagem</span><input name="packageQuantity" inputmode="decimal" maxlength="13" required disabled></label>
+      </div>
+      <div id="weightFields" class="fields" hidden>
+        <label>Peso recebido (kg)<input name="kilograms" inputmode="decimal" maxlength="13" required disabled></label>
+        <label>Milímetros por kg (mm/kg)<input name="millimetersPerKg" inputmode="decimal" maxlength="13" required disabled></label>
       </div>
       <button type="submit">Registrar movimentação</button>
     </form>
     <p id="movementStatus" class="status" role="status"></p>
     <div id="movementHistory">
-      <h3 class="history-title">Histórico de movimentações</h3>
+      <h3 id="movementHistoryTitle" class="history-title">Histórico de movimentações</h3>
       <p id="historyEmpty" class="status">Nenhuma movimentação registrada.</p>
       <ul id="movements" class="history"></ul>
     </div>
@@ -204,16 +221,17 @@
 
   itemForm.elements.unit.onchange = updateInitialQuantityMode;
 
-  function updateItemArea() {
-    const finished = itemForm.elements.category.value === 'acabado';
-    const internal = finished && itemForm.elements.area.value === 'internal';
+  function updateItemFields() {
+    const category = itemForm.elements.category.value;
+    const finished = category === 'acabado';
+    const tracksStock = category === 'materia-prima';
     get('itemArea').hidden = !finished;
     itemForm.elements.area.disabled = !finished;
-    get('initialStock').hidden = internal;
-    itemForm.elements.initialQuantity.disabled = internal;
+    get('initialStock').hidden = !tracksStock;
+    itemForm.elements.initialQuantity.disabled = !tracksStock;
   }
 
-  itemForm.elements.category.onchange = itemForm.elements.area.onchange = updateItemArea;
+  itemForm.elements.category.onchange = updateItemFields;
 
   function matchesItem(item, query) {
     return !query || [item.name, item.code, item.registrationCode ?? ''].some(value => normalize(value).includes(query));
@@ -238,12 +256,13 @@
       button.setAttribute('aria-label', 'Abrir ' + item.name);
       button.onclick = () => openDetail(item.id);
       const actions = element('div', '', 'item-actions');
-      const stock = item.madeToOrder ? 'Sob encomenda' : amount(item.balance, item.unit);
-      actions.append(element('span', stock, 'balance'));
+      const stock = item.tracksStock ? amount(item.balance, item.unit) :
+        item.madeToOrder ? 'Sob encomenda' : 'Sem controle de estoque';
+      actions.append(element('span', stock, item.tracksStock ? 'balance' : 'price'));
       if (item.unitPriceCents != null) {
         actions.append(element('span', money.format(item.unitPriceCents / 100) + ' / ' + item.unit, 'price'));
       }
-      if (!item.madeToOrder) {
+      if (item.tracksStock) {
         const entryButton = element('button', 'Adicionar ao estoque');
         entryButton.type = 'button';
         entryButton.setAttribute('aria-label', 'Adicionar ao estoque: ' + item.name);
@@ -258,6 +277,28 @@
     listStatus.textContent = visible.length ? '' : filtering ? 'Nenhum item encontrado.' : 'Nenhum item cadastrado.';
   }
 
+  function updateMovementFields() {
+    const fields = movementForm.elements;
+    const item = items.get(selectedId);
+    const incoming = fields.type.value === 'entrada';
+    const canConvertWeight = item?.unit === 'mm';
+    get('entryMode').hidden = !incoming;
+    fields.entryMode.disabled = !incoming;
+    get('weightOption').hidden = get('weightOption').disabled = !canConvertWeight;
+    if (!incoming || (fields.entryMode.value === 'weight' && !canConvertWeight)) fields.entryMode.value = 'direct';
+
+    const packaging = fields.entryMode.value === 'packaging';
+    const weight = fields.entryMode.value === 'weight';
+    get('packageFields').hidden = fields.packageName.disabled = fields.packageCount.disabled = fields.packageQuantity.disabled = !packaging;
+    get('weightFields').hidden = fields.kilograms.disabled = fields.millimetersPerKg.disabled = !weight;
+    get('directQuantity').hidden = fields.quantity.disabled = packaging || weight;
+    const inputMode = item?.unit === 'un' ? 'numeric' : 'decimal';
+    fields.quantity.inputMode = fields.packageQuantity.inputMode = inputMode;
+    get('packageQuantityLabel').textContent = 'Quantidade por embalagem' + (item ? ' (' + item.unit + ')' : '');
+  }
+
+  movementForm.elements.type.onchange = movementForm.elements.entryMode.onchange = updateMovementFields;
+
   function renderDetail(item) {
     detailTitle.textContent = item.name;
     get('assemblyNote').hidden = !item.external;
@@ -266,17 +307,26 @@
     registration.textContent = item.registrationCode ? 'Registro ' + item.registrationCode : '';
     get('orderNote').hidden = !item.madeToOrder;
     const balance = get('detailBalance');
-    balance.hidden = item.madeToOrder;
-    balance.textContent = 'Saldo atual: ' + amount(item.balance, item.unit);
-    movementForm.hidden = item.madeToOrder;
-    get('movementHistory').hidden = item.madeToOrder && !item.movements.length;
-    movementForm.elements.quantity.inputMode = item.unit === 'un' ? 'numeric' : 'decimal';
+    balance.hidden = !item.tracksStock;
+    balance.textContent = item.tracksStock ? 'Saldo atual: ' + amount(item.balance, item.unit) : '';
+    movementForm.hidden = !item.tracksStock;
+    get('movementHistory').hidden = !item.tracksStock && !item.movements.length;
+    get('movementHistoryTitle').textContent = item.tracksStock ? 'Histórico de movimentações' : 'Movimentações anteriores';
+    updateMovementFields();
     get('historyEmpty').hidden = Boolean(item.movements.length);
     get('movements').replaceChildren(...item.movements.slice().reverse().map(movement => {
       const row = element('li');
       const label = movement.type === 'entrada' ? 'Entrada' : 'Saída';
       row.append(element('strong', label + ' · ' + amount(movement.quantity, item.unit)),
         element('div', date.format(new Date(movement.date)) + ' · Saldo: ' + amount(movement.balance, item.unit), 'movement-info'));
+      const conversion = movement.conversion;
+      if (conversion?.kind === 'packaging') {
+        row.append(element('div', number.format(conversion.count) + ' × ' + conversion.name + ' de ' +
+          amount(conversion.quantityPerPackage, item.unit), 'movement-info'));
+      } else if (conversion?.kind === 'weight') {
+        row.append(element('div', amount(conversion.kilograms, 'kg') + ' × ' +
+          amount(conversion.millimetersPerKg, 'mm/kg'), 'movement-info'));
+      }
       if (movement.note) row.append(element('div', movement.note));
       return row;
     }));
@@ -359,6 +409,8 @@
       if (version !== detailRequest) return;
       selectedId = id;
       movementForm.reset();
+      movementForm.elements.millimetersPerKg.value = item.millimetersPerKg == null
+        ? '' : String(item.millimetersPerKg / 1000).replace('.', ',');
       movementStatus.textContent = '';
       priceStatus.textContent = '';
       priceForm.elements.unitPrice.value = item.unitPriceCents == null
@@ -366,7 +418,7 @@
       renderDetail(item);
       renderComposition(item);
       get('itemDetails').hidden = false;
-      if (entry && !item.madeToOrder) movementForm.elements.quantity.focus();
+      if (entry && item.tracksStock) movementForm.elements.quantity.focus();
       else detailTitle.focus();
     } catch (error) {
       if (version === detailRequest) listStatus.textContent = error.message;
@@ -387,7 +439,7 @@
     toggleItem.textContent = open ? 'Fechar cadastro' : 'Adicionar produto';
     if (open) {
       if (category) itemForm.elements.category.value = category;
-      updateItemArea();
+      updateItemFields();
       itemForm.elements.name.focus();
     }
   }
@@ -420,7 +472,7 @@
     itemForm.elements.category.value = data.category;
     if (data.area) itemForm.elements.area.value = data.area;
     updateInitialQuantityMode();
-    updateItemArea();
+    updateItemFields();
     if (!matchesItem(item, normalize(search.value))) search.value = '';
     if (filter.value) filter.value = item.category;
     catalogFilter.value = '';
@@ -447,12 +499,20 @@
 
   submit(movementForm, movementStatus, async fields => {
     const id = selectedId;
-    const {item} = await request('/' + id, Object.fromEntries(fields));
+    const data = {type: fields.get('type'), note: fields.get('note'), quantity: fields.get('quantity')};
+    if (fields.get('entryMode') === 'packaging') {
+      data.conversion = {kind: 'packaging', name: fields.get('packageName'),
+        count: fields.get('packageCount'), quantityPerPackage: fields.get('packageQuantity')};
+    } else if (fields.get('entryMode') === 'weight') {
+      data.conversion = {kind: 'weight', kilograms: fields.get('kilograms'), millimetersPerKg: fields.get('millimetersPerKg')};
+    }
+    const {item} = await request('/' + id, data);
     items.set(id, item);
     renderList();
     if (selectedId === id) {
-      movementForm.elements.quantity.value = '';
-      movementForm.elements.note.value = '';
+      for (const field of ['quantity', 'packageCount', 'kilograms', 'note']) {
+        movementForm.elements[field].value = '';
+      }
       renderDetail(item);
       movementStatus.textContent = 'Movimentação registrada.';
     }

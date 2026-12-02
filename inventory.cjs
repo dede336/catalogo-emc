@@ -11,7 +11,7 @@ const componentCategories = new Map([
   ['acabado', new Set(['semiacabado', 'materia-prima'])],
   ['semiacabado', new Set(['materia-prima'])]
 ]);
-const units = new Set(['un', 'kg', 'g', 'm', 'm²', 'm³', 'L']);
+const units = new Set(['un', 'kg', 'g', 'm', 'mm', 'm²', 'm³', 'L']);
 const noStore = {'Cache-Control': 'no-store'};
 const catalogOrder = ['play', 'tramp', 'cama', 'diversos', 'ext'];
 
@@ -124,12 +124,39 @@ function compositionFor(data, item, items) {
   });
 }
 
-function recordMovement(item, type, quantity, note) {
+function movementQuantity(data, item) {
+  if (data.conversion === undefined) return {quantity: parseQuantity(data.quantity, item.unit)};
+  if (data.type !== 'entrada') fail(400, 'Conversões são permitidas apenas nas entradas.');
+  const conversion = data.conversion;
+  if (conversion?.kind === 'packaging') {
+    const name = field(conversion.name, 40, true);
+    if (typeof conversion.count !== 'string' || !/^\d{1,9}$/.test(conversion.count.trim())) {
+      fail(400, 'Informe um número inteiro de embalagens.');
+    }
+    const count = Number(conversion.count);
+    if (!count) fail(400, 'Informe pelo menos uma embalagem.');
+    const quantityPerPackage = parseQuantity(conversion.quantityPerPackage, item.unit);
+    return {quantity: count * quantityPerPackage, conversion: {kind: 'packaging', name, count, quantityPerPackage}};
+  }
+  if (conversion?.kind === 'weight' && item.unit === 'mm') {
+    const kilograms = parseQuantity(conversion.kilograms, 'kg');
+    const millimetersPerKg = parseQuantity(conversion.millimetersPerKg, 'mm');
+    // As entradas são guardadas em milésimos. Arredonda o resultado para 0,001 mm.
+    const quantity = Number((BigInt(kilograms) * BigInt(millimetersPerKg) + 500n) / 1000n);
+    if (!quantity) fail(400, 'A conversão resultou em menos de 0,001 mm.');
+    return {quantity, conversion: {kind: 'weight', kilograms, millimetersPerKg}};
+  }
+  fail(400, 'Conversão inválida para a unidade de estoque.');
+}
+
+function recordMovement(item, type, quantity, note, conversion) {
   const balance = item.balance + (type === 'entrada' ? quantity : -quantity);
   if (balance < 0) fail(409, 'Quantidade maior que o saldo disponível.');
   if (!Number.isSafeInteger(balance)) fail(409, 'O novo saldo ultrapassa o limite permitido.');
   item.balance = balance;
-  item.movements.push({type, quantity, balance, note, date: new Date().toISOString()});
+  const movement = {type, quantity, balance, note, date: new Date().toISOString()};
+  if (conversion) movement.conversion = conversion;
+  item.movements.push(movement);
 }
 
 function isExternal(item) {
@@ -139,12 +166,12 @@ function isExternal(item) {
 function itemAvailability(item) {
   const external = isExternal(item);
   const madeToOrder = !external && Boolean(item.catalogGroup || item.area === 'internal');
-  return {external, madeToOrder};
+  return {external, madeToOrder, tracksStock: item.category === 'materia-prima'};
 }
 
 function checkStockMovement(item) {
-  if (itemAvailability(item).madeToOrder) {
-    fail(400, 'Este modelo é produzido sob encomenda, sem movimentação de estoque.');
+  if (!itemAvailability(item).tracksStock) {
+    fail(400, 'Somente matérias-primas têm controle de estoque.');
   }
 }
 
@@ -292,7 +319,9 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
             checkStockMovement(entry);
             const {type} = data;
             if (!['entrada', 'saida'].includes(type)) fail(400, 'Selecione entrada ou saída.');
-            recordMovement(entry, type, parseQuantity(data.quantity, entry.unit), field(data.note, 300));
+            const {quantity, conversion} = movementQuantity(data, entry);
+            recordMovement(entry, type, quantity, field(data.note, 300), conversion);
+            if (conversion?.kind === 'weight') entry.millimetersPerKg = conversion.millimetersPerKg;
           }
           return entry;
         });
