@@ -4698,6 +4698,7 @@ for (const modelId of ['tramp1', 'tramp2', 'tramp3', 'tramp4', 'tramp5', 'tramp6
   align-items: center;
   gap: clamp(8px, 2vw, 16px);
 }
+#catalogo button.back[data-voltar],
 #catalogo .emc-catalog-actions .emc-home-link {
   display: inline-flex;
   align-items: center;
@@ -4719,10 +4720,12 @@ for (const modelId of ['tramp1', 'tramp2', 'tramp3', 'tramp4', 'tramp5', 'tramp6
   flex: none;
   margin-inline-end: .4rem;
 }
+#catalogo button.back[data-voltar]:hover,
 #catalogo .emc-catalog-actions .emc-home-link:hover {
   background: #2c5165;
   text-decoration: none;
 }
+#catalogo button.back[data-voltar]:focus-visible,
 #catalogo .emc-catalog-actions .emc-home-link:focus-visible {
   outline: 2px solid #a1f2f5;
   outline-offset: 3px;
