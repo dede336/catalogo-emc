@@ -186,13 +186,13 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
     const quote=pathname.match(/^\/vendas\/orcamento\/([a-f0-9-]{36})$/);
     const page=pathname==='/vendas';
     if (!page && !quote && pathname!=='/api/sales' && pathname!=='/api/sales/products' && !approval && !upload && !download) return false;
-    const current=accounts.session(req);
-    if (!['emc','admin'].includes(current?.role)) {
-      if ((page||quote) && !current && ['GET','HEAD'].includes(req.method)) res.writeHead(303,{...noStore,Location:'/conta'}).end();
-      else send(res,current?403:401,{message:'Entre com uma conta EMC para acessar vendas.'});
-      return true;
-    }
     try {
+      const current=await accounts.profile(req);
+      if (!current?.canSell) {
+        if ((page||quote) && ['GET','HEAD'].includes(req.method)) res.writeHead(303,{...noStore,Location:'/conta'}).end();
+        else send(res,current?403:401,{message:'Acesso de Venda ou Admin necessário.'});
+        return true;
+      }
       if (page && ['GET','HEAD'].includes(req.method)) {
         const html=await fs.readFile(path.join(root,'vendas.html'));
         res.writeHead(200,{...noStore,'Content-Type':'text/html; charset=utf-8'}).end(req.method==='HEAD'?undefined:html);

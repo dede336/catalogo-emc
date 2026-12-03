@@ -10,6 +10,8 @@ const diversos = require('./diversos.cjs');
 const scrypt = promisify(crypto.scrypt);
 const ttl = 86_400_000;
 const codeLifetime = 48 * 60 * 60 * 1000;
+const emcRoles = new Set(['venda','producao']);
+const emcRoleOf = account => account.emcRole ?? 'venda';
 const usernamePattern = /^[a-z0-9][a-z0-9._-]{2,39}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const normalize = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -102,12 +104,29 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
     }
   }
 
+  async function activeEmcAccount(id) {
+    const {accounts} = await load();
+    return accounts.find(a=>a.id===id && a.active && a.affiliation==='emc');
+  }
+
+  async function profile(req) {
+    const current = session(req);
+    if (current?.role !== 'emc') {
+      return current && {...current, canSell:current.role==='admin', canManageInventory:current.role==='admin'};
+    }
+    const account = await activeEmcAccount(current.id);
+    if (!account) return null;
+    const emcRole = emcRoleOf(account);
+    return {...current, emcRole, canSell:emcRole==='venda', canManageInventory:emcRole==='producao'};
+  }
+
   async function diversosAccess(req) {
     const current = session(req);
-    if (current?.role === 'admin') return {admin:true, products:diversos.list.map(({id})=>id)};
+    const all = () => diversos.list.map(({id})=>id);
+    if (current?.role === 'admin') return {admin:true, products:all()};
     if (current?.role !== 'emc') return {admin:false, products:[]};
-    const {accounts} = await load();
-    const account = accounts.find(a=>a.id===current.id && a.active && a.affiliation==='emc');
+    const account = await activeEmcAccount(current.id);
+    if (account && emcRoleOf(account)==='producao') return {admin:false, products:all()};
     return {admin:false, products:(account?.diversos || []).filter(id=>diversos.products.has(id))};
   }
 
@@ -196,8 +215,10 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
       if (index===-1) throw invalidInvite();
       if (accounts.some(a=>a.username===username || a.email===email)) throw httpError(409,'Usuário ou e-mail já cadastrado.');
       const encryptedCpf = await sealCpf(cpf);
-      const {affiliation} = invites[index];
+      const invitation = invites[index];
+      const {affiliation} = invitation;
       const record = {id:random(16),username,email,cargo,fullName,registration,encryptedCpf,cpfEnding:cpf.slice(-2),salt,hash,affiliation,active:true};
+      if (affiliation==='emc') record.emcRole = emcRoleOf(invitation);
       accounts.push(record);
       invites.splice(index,1);
       return record;
@@ -241,8 +262,9 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
   async function handle(req,res,pathname) {
     const codeRoute = pathname.match(/^\/api\/admin\/accounts\/([a-f0-9]{32})\/code$/);
     const permissionRoute = pathname.match(/^\/api\/admin\/accounts\/([a-f0-9]{32})\/diversos$/);
+    const roleRoute = pathname.match(/^\/api\/admin\/accounts\/([a-f0-9]{32})\/emc-role$/);
     const newInvite = pathname==='/api/admin/invites';
-    const isAdminRoute = pathname==='/api/admin/accounts' || newInvite || Boolean(codeRoute || permissionRoute);
+    const isAdminRoute = pathname==='/api/admin/accounts' || newInvite || Boolean(codeRoute || permissionRoute || roleRoute);
     if (!isAdminRoute && !['/api/session','/api/login','/api/register','/api/logout','/api/diversos'].includes(pathname)) return false;
     try {
       if (isAdminRoute && session(req)?.role!=='admin') throw httpError(403,'Acesso de administrador necessário.');
@@ -251,13 +273,17 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
         if (!session(req)) throw httpError(401,'Entre no catálogo.');
         json(res,200,await diversosAccess(req));
       } else if (pathname==='/api/session' && req.method==='GET') {
-        const current = session(req);
-        json(res,current?200:401,current?{ok:true,role:current.role}:{ok:false});
+        const current = await profile(req);
+        if (!current) json(res,401,{ok:false});
+        else {
+          const {role,emcRole,canSell,canManageInventory} = current;
+          json(res,200,{ok:true,role,emcRole,canSell,canManageInventory});
+        }
       } else if (pathname==='/api/admin/accounts' && req.method==='GET') {
         const {accounts} = await load();
         json(res,200,{diversosProducts:diversos.list, accounts:accounts.map(
-          ({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,activation,diversos = []})=>
-            ({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,diversos,hasCode:Boolean(activation && activation.until>Date.now())}))
+          ({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,activation,emcRole,diversos = []})=>
+            ({id,username,email,cargo,fullName,registration,cpfEnding,affiliation,active,diversos,emcRole:affiliation==='emc'?emcRole ?? 'venda':undefined,hasCode:Boolean(activation && activation.until>Date.now())}))
         });
       } else if (req.method==='POST' && pathname!=='/api/session' && pathname!=='/api/admin/accounts') {
         const origin = req.headers.origin;
@@ -267,7 +293,15 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
         if (pathname==='/api/register') await register(req,res,body);
         else if (pathname==='/api/login') await login(req,res,body);
         else if (pathname==='/api/logout') json(res,200,{ok:true},{'Set-Cookie':cookie(req,'',0)});
-        else if (permissionRoute) {
+        else if (roleRoute) {
+          if (!emcRoles.has(body.emcRole)) throw httpError(400,'Selecione Venda ou Produção.');
+          await change(accounts=>{
+            const target = accounts.find(a=>a.id===roleRoute[1] && a.active && a.affiliation==='emc');
+            if (!target) throw httpError(404,'Conta EMC ativa não encontrada.');
+            target.emcRole = body.emcRole;
+          });
+          json(res,200,{ok:true});
+        } else if (permissionRoute) {
           const selected = body.products;
           if (!Array.isArray(selected) || selected.length>diversos.products.size ||
               new Set(selected).size!==selected.length || selected.some(id=>!diversos.products.has(id))) {
@@ -282,17 +316,20 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
         }
         else if (newInvite || codeRoute) {
           if (!['emc','space'].includes(body.affiliation)) throw httpError(400,'Escolha EMC ou Space.');
+          const emcRole = body.affiliation==='emc' ? body.emcRole ?? 'venda' : undefined;
+          if (emcRole !== undefined && !emcRoles.has(emcRole)) throw httpError(400,'Selecione Venda ou Produção.');
           const code = random(8);
           const activation = {hash:digest(code).toString('hex'),until:Date.now()+codeLifetime};
           await change((accounts,invites)=>{
             if (newInvite) {
               const live = invites.filter(invite=>invite.until>Date.now());
-              invites.splice(0,invites.length,...live,{...activation,affiliation:body.affiliation});
+              invites.splice(0,invites.length,...live,{...activation,affiliation:body.affiliation,emcRole});
               return;
             }
             const target = accounts.find(a=>a.id===codeRoute[1]);
             if (!target || target.active) throw httpError(409,'A conta não está pendente.');
             target.affiliation = body.affiliation;
+            target.emcRole = emcRole;
             target.activation = activation;
           });
           json(res,200,{code:code.toUpperCase().match(/.{4}/g).join('-')});
@@ -306,12 +343,11 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
   }
   async function salesName(current) {
     if (current.role==='admin') return 'Admin';
-    const {accounts} = await load();
-    const seller = accounts.find(a=>a.id===current.id && a.active && a.affiliation==='emc');
-    return seller ? seller.fullName || seller.username : null;
+    const seller = await activeEmcAccount(current.id);
+    return seller && emcRoleOf(seller)==='venda' ? seller.fullName || seller.username : null;
   }
 
-  return {session,handle,diversosAccess,salesName};
+  return {session,profile,handle,diversosAccess,salesName};
 }
 
 module.exports = {createCatalogAccounts,validCpf};

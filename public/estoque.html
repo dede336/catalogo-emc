@@ -109,7 +109,7 @@
           </select>
         </label>
         <label id="initialStock">Saldo inicial (opcional)<input name="initialQuantity" inputmode="numeric" maxlength="13" placeholder="0"></label>
-        <label>Preço unitário em R$ (opcional)<input name="unitPrice" inputmode="decimal" maxlength="20" placeholder="0,00"></label>
+        <label id="createPriceField" hidden>Preço unitário em R$ (opcional)<input name="unitPrice" inputmode="decimal" maxlength="20" placeholder="0,00" disabled></label>
       </div>
       <div id="createComposition" class="composition" hidden>
         <h3>Composição</h3>
@@ -154,7 +154,7 @@
       <p id="photoHint" class="status" hidden>Até 6 fotos por item. Formatos JPEG, PNG e WebP.</p>
       <p id="photoStatus" class="status" role="status"></p>
     </div>
-    <form id="priceForm" class="price-form">
+    <form id="priceForm" class="price-form" hidden>
       <div class="fields">
         <label><span id="priceLabel">Preço unitário em R$</span><input name="unitPrice" inputmode="decimal" maxlength="20"></label>
         <button type="submit" class="secondary">Salvar preço</button>
@@ -814,6 +814,8 @@
   });
 
   const inventoryReady = request().then(data => {
+    get('createPriceField').hidden = priceForm.hidden = !data.canEditPrices;
+    itemForm.elements.unitPrice.disabled = !data.canEditPrices;
     for (const item of data.items) if (!items.has(item.id)) items.set(item.id, item);
     inventoryLoading = false;
     updateCreateComposition();

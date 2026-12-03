@@ -4,11 +4,13 @@ const {pipeline}=require('node:stream');
 const {createGzip,createBrotliDecompress}=require('node:zlib');
 const {createShareHandler,modelSource,readModel,locateAsset}=require('./share.cjs');
 const {createCatalogAccounts}=require('./accounts.cjs');
+const {createProductionCatalog}=require('./production-catalog.cjs');
 const {createSalesHandler}=require('./sales.cjs');
 const {createInventoryHandler}=require('./inventory.cjs');
 const {productForAsset,productForModel}=require('./diversos.cjs');
 const {createSpaceChecklistHandler}=require('./space-checklist.cjs');
 const root=path.join(__dirname,'public');
+const productionCatalog=createProductionCatalog(root);
 const password=process.env.CATALOG_PASSWORD;if(!password)throw Error('Configure CATALOG_PASSWORD no ambiente do servidor.');
 const accounts=createCatalogAccounts({password});
 const salesRequest=createSalesHandler({root,accounts});
@@ -75,9 +77,20 @@ const server=http.createServer(async(req,res)=>{
   res.writeHead(303,{'Location':'/conta','Cache-Control':'no-store'}).end();return
  }
  if((req.method==='GET'||req.method==='HEAD') && ['/emc','/emc/','/index.html'].includes(pathname)){
-  const role=accounts.session(req)?.role;
-  if(role!=='emc' && role!=='admin'){
-   res.writeHead(303,{'Location':role==='space'?'/space-jump/checklist':'/conta','Cache-Control':'no-store'}).end();return
+  try {
+   const profile=await accounts.profile(req);
+   const role=profile?.role;
+   if(role!=='emc' && role!=='admin'){
+    res.writeHead(303,{'Location':role==='space'?'/space-jump/checklist':'/conta','Cache-Control':'no-store'}).end();return
+   }
+   if(profile.emcRole==='producao'){
+    const body=await productionCatalog.page();
+    res.writeHead(200,{'Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Length':body.length});
+    res.end(req.method==='HEAD'?undefined:body);return
+   }
+  }catch(error){
+   console.error('Falha ao abrir catálogo:',error.message);
+   res.writeHead(503,{'Cache-Control':'no-store'}).end();return
   }
  }
  if(await sharedRequest(req,res,pathname))return;
@@ -88,6 +101,18 @@ const server=http.createServer(async(req,res)=>{
  }
  const entry=publicPages.get(pathname);
  if(!entry&&!publicAssets.has(pathname)&&!authorized(req)){res.writeHead(401,{'Cache-Control':'no-store'}).end();return}
+ let presentation=false;
+ if(pathname.startsWith('/assets/') && /\.(?:png|webp|jpe?g)(?:\.(?:br|gz|gzip))?$/i.test(pathname)){
+  try{
+   presentation=await productionCatalog.isPresentation(pathname);
+   if(presentation && (await accounts.profile(req))?.emcRole==='producao'){
+    res.writeHead(403,{'Cache-Control':'no-store'}).end();return
+   }
+  }catch(error){
+   console.error('Falha ao verificar apresentação:',error.message);
+   res.writeHead(503,{'Cache-Control':'no-store'}).end();return
+  }
+ }
  const restricted=pathname.startsWith('/assets/diversos/');
  if(restricted){
   try{
@@ -110,7 +135,7 @@ const server=http.createServer(async(req,res)=>{
   return encoding.trim()===name && !parameters.some(parameter=>/^q\s*=\s*0(?:\.0*)?$/.test(parameter.trim()));
  });
  const encoding=packed&&acceptsEncoding('br')?'br':compressible&&acceptsEncoding('gzip')?'gzip':null;
- const headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':entry||restricted?'no-store':'private, max-age=86400'};
+ const headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':entry||restricted||presentation?'no-store':'private, max-age=86400'};
  if(compressible||packed) headers.Vary='Accept-Encoding';
  if(encoding) headers['Content-Encoding']=encoding;
  if(encoding==='br'||(!encoding&&!packed)) headers['Content-Length']=stat.size;
