@@ -74,12 +74,24 @@ function parseUnitPrice(input = '') {
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
+function nextInventoryCode(category, items) {
+  const prefix = category === 'materia-prima' ? 'MAP' : 'SMA';
+  const pattern = new RegExp('^' + prefix + '(\\d+)$');
+  let last = 0n;
+  for (const item of items) {
+    const match = item.code?.match(pattern);
+    if (match && BigInt(match[1]) > last) last = BigInt(match[1]);
+  }
+  return prefix + String(last + 1n).padStart(2, '0');
+}
+
 function newItem(data, items) {
   const name = field(data.name, 120, true);
-  const code = field(data.code, 40).toUpperCase();
   const {category, unit, area = 'internal'} = data;
   if (!categories.has(category) || !units.has(unit)) fail(400, 'Selecione uma categoria e uma unidade.');
-  if (code && items.some(item => item.code === code)) fail(409, 'Já existe um item com esse código.');
+  const code = category === 'acabado' ? field(data.code, 40).toUpperCase() : nextInventoryCode(category, items);
+  if (!code) fail(400, 'Informe o código do produto.');
+  if (items.some(item => item.code === code)) fail(409, 'Já existe um item com esse código.');
   const item = {id: randomUUID(), name, code, category, unit, balance: 0, movements: [],
     unitPriceCents: parseUnitPrice(data.unitPrice)};
   if (category === 'acabado') {
@@ -326,6 +338,7 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
         const data = await readData(req);
         const item = await change(items => {
           const entry = newItem(data, items);
+          if (data.components !== undefined) entry.components = compositionFor(data, entry, items);
           items.push(entry);
           return entry;
         });

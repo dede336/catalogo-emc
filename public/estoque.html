@@ -11,6 +11,11 @@
   body{margin:0;background:var(--bg);color:var(--text);font:1rem/1.5 system-ui,sans-serif}
   main{width:min(70rem,100%);margin:auto;padding:clamp(1rem,4vw,2.5rem)}
   a{color:inherit}
+  .account-button{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;padding:.5rem .85rem;border:1px solid var(--line);border-radius:.55rem;background:var(--field);color:var(--text);font-weight:700;text-decoration:none}
+  .account-button:hover,.account-button:focus-visible{border-color:var(--accent)}
+  .account-button img{width:22px;height:22px;object-fit:contain}
+  dialog{width:min(28rem,calc(100% - 2rem));padding:1.25rem;border:1px solid var(--line);border-radius:.8rem;background:var(--panel);color:var(--text)}
+  dialog::backdrop{background:#081620bb}
   h1{font-size:clamp(1.9rem,5vw,2.5rem);margin:.65rem 0 1.1rem}
   h2{font-size:1.35rem;margin:0}
   h3{font-size:1.12rem;margin:0}
@@ -63,7 +68,7 @@
 </head>
 <body>
 <main>
-  <a href="/conta">← Minha conta</a>
+  <a class="account-button" href="/conta"><img src="/assets/nav-user-admin.png" width="22" height="22" alt="">Minha conta</a>
   <h1>Estoque EMC</h1>
 
   <section aria-labelledby="stockTitle">
@@ -83,7 +88,7 @@
     <form id="itemForm" hidden>
       <div class="fields">
         <label>Nome do item<input name="name" maxlength="120" required></label>
-        <label>Código (opcional)<input name="code" maxlength="40"></label>
+        <label>Código<input name="code" maxlength="40" required></label>
         <label>Tipo de produto<select name="category" required><option value="">Selecione o tipo</option></select></label>
         <label id="itemArea" hidden>Área
           <select name="area">
@@ -105,6 +110,16 @@
         </label>
         <label id="initialStock">Saldo inicial (opcional)<input name="initialQuantity" inputmode="numeric" maxlength="13" placeholder="0"></label>
         <label>Preço unitário em R$ (opcional)<input name="unitPrice" inputmode="decimal" maxlength="20" placeholder="0,00"></label>
+      </div>
+      <div id="createComposition" class="composition" hidden>
+        <h3>Composição</h3>
+        <p data-composition-hint class="status"></p>
+        <div data-component-rows></div>
+        <div class="composition-actions">
+          <button data-component="materia-prima" type="button" class="secondary">Adicionar matéria-prima</button>
+          <button data-component="semiacabado" type="button" class="secondary">Adicionar semiacabado</button>
+          <button data-create-material type="button" class="secondary">Cadastrar matéria-prima</button>
+        </div>
       </div>
       <button type="submit">Salvar produto</button>
       <p id="itemStatus" class="status" role="status"></p>
@@ -147,14 +162,16 @@
       <p id="priceStatus" class="status" role="status"></p>
     </form>
     <div id="composition" class="composition" hidden>
-      <h3>Composição</h3>
-      <p id="compositionHint" class="status"></p>
-      <form id="compositionForm" aria-describedby="compositionHint">
-        <div id="componentRows"></div>
+      <form id="compositionForm">
+        <h3>Composição</h3>
+        <p data-composition-hint class="status"></p>
+        <div data-component-rows></div>
         <div class="composition-actions">
-          <button id="addComponent" type="button" class="secondary">Adicionar componente</button>
-          <button type="submit">Salvar composição</button>
+          <button data-component="materia-prima" type="button" class="secondary">Adicionar matéria-prima</button>
+          <button data-component="semiacabado" type="button" class="secondary">Adicionar semiacabado</button>
+          <button data-create-material type="button" class="secondary">Cadastrar matéria-prima</button>
         </div>
+        <button type="submit">Salvar composição</button>
         <p id="compositionStatus" class="status" role="status"></p>
       </form>
     </div>
@@ -192,6 +209,21 @@
     </div>
   </section>
 </main>
+<dialog id="materialDialog" aria-labelledby="materialDialogTitle">
+  <h2 id="materialDialogTitle">Cadastrar matéria-prima</h2>
+  <form id="materialDialogForm">
+    <div class="fields">
+      <label>Nome do item<input name="name" maxlength="120" required></label>
+      <label>Unidade<select name="unit" required></select></label>
+    </div>
+    <p class="status">O código MAP é gerado ao salvar.</p>
+    <div class="composition-actions">
+      <button id="cancelMaterial" type="button" class="secondary">Cancelar</button>
+      <button type="submit">Salvar matéria-prima</button>
+    </div>
+    <p id="materialStatus" class="status" role="status"></p>
+  </form>
+</dialog>
 <script>
   const get = id => document.getElementById(id);
   const categories = new Map([['acabado', 'Produto acabado'], ['semiacabado', 'Produto semiacabado'], ['materia-prima', 'Matéria-prima']]);
@@ -206,8 +238,9 @@
   const catalogGroups = new Map([['play', 'Playground'], ['tramp', 'Trampolim'], ['ext', 'Área Externa'], ['diversos', 'Diversos']]);
   const catalogFilter = get('catalogFilter');
   for (const [value, label] of catalogGroups) catalogFilter.add(new Option(label, value));
-  const componentRows = get('componentRows');
-  const addComponent = get('addComponent');
+  const materialDialog = get('materialDialog');
+  const materialForm = get('materialDialogForm');
+  const materialStatus = get('materialStatus');
   const compositionStatus = get('compositionStatus');
   const tabs = [...get('categoryTabs').querySelectorAll('[role="tab"]')];
   let activeCategory = 'materia-prima';
@@ -220,7 +253,8 @@
   const items = new Map();
   let selectedId;
   let detailRequest = 0;
-  let eligibleComponents = [];
+  let materialEditor;
+  materialForm.elements.unit.append(...[...itemForm.elements.unit.options].map(option => option.cloneNode(true)));
 
   for (const [value, label] of categories) {
     itemForm.elements.category.add(new Option(label, value));
@@ -257,7 +291,10 @@
     itemForm.elements.initialQuantity.inputMode = itemForm.elements.unit.value === 'un' ? 'numeric' : 'decimal';
   }
 
-  itemForm.elements.unit.onchange = updateInitialQuantityMode;
+  itemForm.elements.unit.onchange = () => {
+    updateInitialQuantityMode();
+    updateCreateComposition();
+  };
 
   function updateItemFields() {
     const category = itemForm.elements.category.value;
@@ -267,9 +304,14 @@
     itemForm.elements.area.disabled = !finished;
     get('initialStock').hidden = !tracksStock;
     itemForm.elements.initialQuantity.disabled = !tracksStock;
+    const prefix = category === 'materia-prima' ? 'MAP' : category === 'semiacabado' ? 'SMA' : '';
+    const code = itemForm.elements.code;
+    code.disabled = Boolean(prefix);
+    code.placeholder = prefix ? 'Gerado ao salvar (' + prefix + ')' : '';
+    updateCreateComposition();
   }
 
-  itemForm.elements.category.onchange = updateItemFields;
+  itemForm.elements.category.onchange = itemForm.elements.area.onchange = updateItemFields;
 
   function matchesItem(item, query) {
     return !query || [item.name, item.code, item.registrationCode ?? ''].some(value => normalize(value).includes(query));
@@ -464,8 +506,8 @@
     get('priceLabel').textContent = item.catalogGroup ? 'Preço unitário interno em R$' : 'Preço unitário em R$';
     get('assemblyNote').hidden = !item.external;
     const registration = get('registrationCode');
-    registration.hidden = !item.registrationCode;
-    registration.textContent = item.registrationCode ? 'Registro ' + item.registrationCode : '';
+    registration.hidden = !item.registrationCode && !item.code;
+    registration.textContent = item.registrationCode ? 'Registro ' + item.registrationCode : item.code ? 'Código ' + item.code : '';
     get('orderNote').hidden = !item.madeToOrder;
     const balance = get('detailBalance');
     balance.hidden = !item.tracksStock;
@@ -493,75 +535,111 @@
     }));
   }
 
-  function updateComponentControls() {
-    addComponent.disabled = !eligibleComponents.length || componentRows.children.length >= Math.min(100, eligibleComponents.length);
-  }
+  function compositionEditor(section) {
+    const rows = section.querySelector('[data-component-rows]');
+    const actions = [...section.querySelectorAll('[data-component]')];
+    let product;
 
-  function addComponentRow(component) {
-    const row = element('div', '', 'fields component-row');
-    const itemLabel = element('label', 'Componente');
-    const select = element('select');
-    select.name = 'component';
-    select.required = true;
-    select.add(new Option('Selecione um item', ''));
-    for (const item of eligibleComponents) {
-      const name = [item.name, item.code, categories.get(item.category)].filter(Boolean).join(' · ');
-      select.add(new Option(name + ' (' + item.unit + ')', item.id));
+    const allowed = kind => product?.category === 'acabado' && !product.external
+      ? kind === 'materia-prima' || kind === 'semiacabado'
+      : product?.category === 'semiacabado' && kind === 'materia-prima';
+
+    function available(kind) {
+      return [...items.values()].filter(item => item.category === kind)
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     }
-    select.value = component?.itemId ?? '';
-    itemLabel.append(select);
 
-    const quantityLabel = element('label');
-    const quantityText = element('span');
-    const quantity = element('input');
-    quantity.name = 'componentQuantity';
-    quantity.required = true;
-    quantity.maxLength = 13;
-    quantity.value = component ? String(component.quantity / 1000).replace('.', ',') : '';
-    const updateUnit = () => {
-      const unit = items.get(select.value)?.unit;
-      quantityText.textContent = unit ? 'Quantidade (' + unit + ')' : 'Quantidade';
-      quantity.inputMode = unit === 'un' ? 'numeric' : 'decimal';
-    };
-    select.onchange = updateUnit;
-    updateUnit();
-    quantityLabel.append(quantityText, quantity);
+    function updateActions() {
+      for (const button of actions) {
+        button.hidden = !allowed(button.dataset.component);
+        button.disabled = !available(button.dataset.component).length || rows.children.length >= 100;
+      }
+    }
 
-    const remove = element('button', 'Remover', 'secondary');
-    remove.type = 'button';
-    remove.onclick = () => {
-      row.remove();
-      updateComponentControls();
-      const next = componentRows.querySelector('select') || addComponent;
-      next.focus();
+    function read() {
+      return [...rows.children].map(row => ({
+        kind: row.dataset.kind, itemId: row.querySelector('select').value, quantity: row.querySelector('input').value,
+      }));
+    }
+
+    function addRow({kind, itemId = '', quantity = ''}) {
+      const row = element('div', '', 'fields component-row');
+      row.dataset.kind = kind;
+      const label = element('label', categories.get(kind));
+      const select = element('select');
+      select.required = true;
+      select.add(new Option('Selecione um item', ''));
+      for (const item of available(kind)) {
+        select.add(new Option([item.name, item.code].filter(Boolean).join(' · ') + ' (' + item.unit + ')', item.id));
+      }
+      select.value = itemId;
+      label.append(select);
+
+      const quantityLabel = element('label');
+      const quantityText = element('span');
+      const input = element('input');
+      input.required = true;
+      input.maxLength = 13;
+      input.value = quantity;
+      const updateUnit = () => {
+        const unit = items.get(select.value)?.unit;
+        quantityText.textContent = unit ? 'Quantidade (' + unit + ')' : 'Quantidade';
+        input.inputMode = unit === 'un' ? 'numeric' : 'decimal';
+      };
+      select.onchange = updateUnit;
+      updateUnit();
+      quantityLabel.append(quantityText, input);
+
+      const remove = element('button', 'Remover', 'secondary');
+      remove.type = 'button';
+      remove.onclick = () => {
+        row.remove();
+        updateActions();
+        actions.find(button => button.dataset.component === kind && !button.disabled)?.focus();
+      };
+      row.append(label, quantityLabel, remove);
+      rows.append(row);
+      updateActions();
+      return itemId ? input : select;
+    }
+
+    function set(item = product, components = read()) {
+      product = item;
+      section.hidden = !allowed('materia-prima');
+      rows.replaceChildren();
+      if (section.hidden) return;
+      const unit = item.unit === 'un' ? 'uma unidade' : '1 ' + item.unit;
+      section.querySelector('[data-composition-hint]').textContent = 'Informe os componentes usados para produzir ' + unit + '.';
+      for (const component of components) if (allowed(component.kind)) addRow(component);
+      updateActions();
+    }
+
+    const editor = {
+      set, read, clear: () => rows.replaceChildren(),
+      attachMaterial(itemId) {
+        if (!section.hidden && rows.children.length < 100) addRow({kind: 'materia-prima', itemId}).focus();
+      },
     };
-    row.append(itemLabel, quantityLabel, remove);
-    componentRows.append(row);
-    updateComponentControls();
-    return select;
+    for (const button of actions) button.onclick = () => addRow({kind: button.dataset.component}).focus();
+    section.querySelector('[data-create-material]').onclick = () => {
+      materialEditor = editor;
+      materialForm.reset();
+      materialStatus.textContent = '';
+      materialDialog.showModal();
+    };
+    return editor;
   }
 
-  function renderComposition(item) {
-    const visible = item.category !== 'materia-prima' && !item.external;
-    get('composition').hidden = !visible;
-    compositionStatus.textContent = '';
-    componentRows.replaceChildren();
-    if (!visible) return;
+  const createComposition = compositionEditor(get('createComposition'));
+  const editComposition = compositionEditor(get('composition'));
 
-    eligibleComponents = [...items.values()].filter(entry => entry.category === 'materia-prima' ||
-      (item.category === 'acabado' && entry.category === 'semiacabado'));
-    eligibleComponents.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-    const perUnit = item.unit === 'un' ? 'uma unidade' : '1 ' + item.unit;
-    const options = item.category === 'acabado' ? 'matérias-primas e semiacabados' : 'matérias-primas';
-    get('compositionHint').textContent = eligibleComponents.length
-      ? 'Informe os componentes usados para produzir ' + perUnit + '.'
-      : 'Cadastre ' + options + ' no estoque para montar a composição.';
-    for (const component of item.components ?? []) addComponentRow(component);
-    updateComponentControls();
+  function updateCreateComposition() {
+    const {category, unit, area} = itemForm.elements;
+    createComposition.set({category: category.value, unit: unit.value, external: area.value === 'external'});
   }
 
-  addComponent.onclick = () => addComponentRow().focus();
   compositionForm.oninput = () => { compositionStatus.textContent = ''; };
+  get('cancelMaterial').onclick = () => materialDialog.close();
 
   async function openDetail(id, {entry = false} = {}) {
     const version = ++detailRequest;
@@ -577,7 +655,11 @@
       priceForm.elements.unitPrice.value = item.unitPriceCents == null
         ? '' : (item.unitPriceCents / 100).toFixed(2).replace('.', ',');
       renderDetail(item);
-      renderComposition(item);
+      editComposition.set(item, (item.components ?? []).map(component => ({
+        kind: items.get(component.itemId)?.category, itemId: component.itemId,
+        quantity: String(component.quantity / 1000).replace('.', ','),
+      })));
+      compositionStatus.textContent = '';
       showItemPhotos(item);
       get('itemDetails').hidden = false;
       if (entry && item.tracksStock) movementForm.elements.quantity.focus();
@@ -667,8 +749,10 @@
 
   submit(itemForm, get('itemStatus'), async fields => {
     const data = Object.fromEntries(fields);
+    if (!get('createComposition').hidden) data.components = createComposition.read();
     const {item} = await request('', data);
     items.set(item.id, item);
+    createComposition.clear();
     itemForm.reset();
     itemForm.elements.category.value = data.category;
     if (data.area) itemForm.elements.area.value = data.area;
@@ -681,6 +765,19 @@
     await openDetail(item.id);
   });
 
+  submit(materialForm, materialStatus, async fields => {
+    const editor = materialEditor;
+    const {item} = await request('', {...Object.fromEntries(fields), category: 'materia-prima'});
+    items.set(item.id, item);
+    updateCreateComposition();
+    editComposition.set();
+    renderList();
+    if (materialEditor === editor && materialDialog.open) {
+      materialDialog.close();
+      editor.attachMaterial(item.id);
+    }
+  });
+
   submit(priceForm, priceStatus, async fields => {
     const id = selectedId;
     const {item} = await request('/' + id, {unitPrice: fields.get('unitPrice')}, 'PATCH');
@@ -689,11 +786,9 @@
     if (selectedId === id) priceStatus.textContent = 'Preço salvo.';
   });
 
-  submit(compositionForm, compositionStatus, async fields => {
+  submit(compositionForm, compositionStatus, async () => {
     const id = selectedId;
-    const quantities = fields.getAll('componentQuantity');
-    const components = fields.getAll('component').map((itemId, index) => ({itemId, quantity: quantities[index]}));
-    await request('/' + id, {components}, 'PUT');
+    await request('/' + id, {components: editComposition.read()}, 'PUT');
     if (selectedId === id) compositionStatus.textContent = 'Composição salva.';
   });
 
@@ -721,6 +816,7 @@
   const inventoryReady = request().then(data => {
     for (const item of data.items) if (!items.has(item.id)) items.set(item.id, item);
     inventoryLoading = false;
+    updateCreateComposition();
     renderList();
   }).catch(error => { listStatus.textContent = error.message; });
 </script>
