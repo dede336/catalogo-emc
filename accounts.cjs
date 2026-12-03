@@ -200,7 +200,7 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
     if (!usernamePattern.test(username) || username === 'admin') throw httpError(400,'Escolha um usuário com 3 a 40 caracteres, usando letras, números, ponto, hífen ou sublinhado.');
     if (!emailPattern.test(email) || email.length > 254 || email === configuredEmail) throw httpError(400,'Informe um e-mail válido para a conta.');
     if (cargo.length < 2 || cargo.length > 80) throw httpError(400,'Informe o cargo com 2 a 80 caracteres.');
-    if (typeof secret !== 'string' || [...secret].length < 15 || [...secret].length > 128) throw httpError(400,'Use uma senha com 15 a 128 caracteres.');
+    if (typeof secret !== 'string' || !secret || [...secret].length > 128) throw httpError(400,'Informe uma senha de até 128 caracteres.');
     const code = normalize(body.code).replace(/[\s-]/g,'');
     if (!/^[a-f0-9]{16}$/.test(code)) throw httpError(400,'Informe o código de cadastro enviado pelo administrador.');
     throttle('signup:'+req.socket.remoteAddress,25);
