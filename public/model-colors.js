@@ -146,25 +146,47 @@
     return lengths[0]>lengths[1]*3 && lengths[2]>lengths[1]*.45;
   }
 
-  function editable(mesh, mat, model) {
+  function coloredVertices(mesh, mat, slot) {
+    const geometry = mesh.geometry;
+    const colors = mat.vertexColors && geometry?.getAttribute('color');
+    if (!colors || colors.itemSize < 3) return false;
+    const indices = geometry.index;
+    const ranges = Array.isArray(mesh.material) ?
+      geometry.groups.filter(group => group.materialIndex === slot) :
+      [{start:0,count:indices?.count ?? colors.count}];
+    return ranges.some(({start,count}) => {
+      const stride = Math.max(1, Math.ceil(count / 96));
+      for (let i=start;i<start+count;i+=stride) {
+        const vertex = indices ? indices.getX(i) : i;
+        const r=colors.getX(vertex),g=colors.getY(vertex),b=colors.getZ(vertex);
+        if (Math.max(r,g,b)-Math.min(r,g,b) >= .12) return true;
+      }
+      return false;
+    });
+  }
+
+  function editable(mesh, mat, model, slot) {
     if (!mat?.color || mat.opacity < .85) return false;
+    const normalize = label => (label ?? '').normalize('NFD').replace(/\p{Diacritic}/gu,'');
     const connector=/conex|connect|fitting|junction|coupler|abracadeira|emenda/i;
+    const bareMetal=/galvaniz|cromad|chapado[_ -]?metal|(?:^|[^a-z])(?:aco|steel|chrome|aluminio|aluminum)(?:[^a-z]|$)/i;
     const frame=/metalon|chassis|estrutura[_ -]?metalica/i;
-    const padding=/protectube|protetor|prote[cç][aã]o|espuma|acolcho|padding|padded|foam|revestimento|vinil|vinyl|capa[_ -]?(?:tubo|poste|barra)/i;
-    let wrapped=false;
-    const names=[mat.name];
-    for (let node=mesh;node && node!==model;node=node.parent) names.push(node.name);
-    for (const label of names) {
-      const name=(label ?? '').normalize('NFD').replace(/\p{Diacritic}/gu,'');
-      if (connector.test(name)) return false;
+    const padding=/protect[_ -]?tube|protetor|protecao|espuma|acolcho|padding|padded|foam|revestimento|vinil|vinyl|capa[_ -]?(?:tubo|poste|barra)/i;
+    const materialName = normalize(mat.name);
+    const meshName = normalize(mesh.name);
+    if (connector.test(materialName) || bareMetal.test(materialName)) return false;
+    let wrapped = padding.test(materialName);
+    for (let node=mesh;node && node!==model;node=node.parent) {
+      const name = normalize(node.name);
+      if (connector.test(name) || (bareMetal.test(name) && !padding.test(name))) return false;
       wrapped ||= padding.test(name);
-      if (frame.test(name) && !wrapped) return false;
     }
     if (wrapped) return true;
+    if (frame.test(materialName) || frame.test(meshName)) return false;
     if (mat.metalness >= .65 && mat.roughness < .55) return false;
     const hsl=mat.color.getHSL({});
-    return hsl.s>=.15 || coloredTexture(mat.map) ||
-      (hsl.l<=.22 && mat.roughness>=.6 && (mat.metalness ?? 0)<.6 && isTube(mesh));
+    return hsl.s>=.15 || coloredTexture(mat.map) || coloredVertices(mesh,mat,slot) ||
+      (hsl.l<=.22 && mat.roughness>=.5 && (mat.metalness ?? 0)<.6 && isTube(mesh));
   }
   function parts(model) {
     const entries = new Map();
@@ -176,7 +198,7 @@
       byMesh.set(mesh, meshIndex);
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       materials.forEach((mat, slot) => {
-        if (editable(mesh, mat, model)) entries.set(meshIndex + ':' + slot, {mesh, mat, slot});
+        if (editable(mesh, mat, model, slot)) entries.set(meshIndex + ':' + slot, {mesh, mat, slot});
       });
     });
     return {entries, byMesh};
@@ -350,7 +372,10 @@
         if (!color && !glow) continue;
         if (!original.has(mesh)) original.set(mesh, mesh.material);
         const clone = mat.clone();
-        if (color) clone.color.set(colorAt(color,paletteVersion)[1]);
+        if (color) {
+          clone.color.set(colorAt(color,paletteVersion)[1]);
+          if (paletteVersion > 1) clone.vertexColors = false;
+        }
         if (glow && clone.emissive) {
           const tint = colorAt(glow.key,paletteVersion)[1];
           clone.emissive.set(glow.textured ? '#ffffff' : tint);
