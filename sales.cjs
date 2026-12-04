@@ -163,6 +163,7 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
           fail(400,'Confira o produto e as cores da venda.');
         }
         item.colors=colors;
+        item.paletteVersion=palettes.version;
         item.colorModel=line.colorModel;
       }
       return item;

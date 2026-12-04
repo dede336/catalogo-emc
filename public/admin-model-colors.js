@@ -63,6 +63,7 @@
           update('Cor aplicada à peça: ' + label + '.');
         });
         swatch.style.background = hex;
+        if (id==='cinza') swatch.style.backgroundImage = 'url('+palette.carpetUrl+')';
         swatch.title = label;
         swatch.setAttribute('aria-label',label);
         return swatch;

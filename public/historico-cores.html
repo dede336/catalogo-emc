@@ -12,7 +12,7 @@ button{cursor:pointer}button:disabled{opacity:.5}article{padding:1rem;background
 h2,p{margin:0 0 .55rem}h2{font-size:1.15rem}.row{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem}
 .color{display:inline-flex;align-items:center;gap:.35rem}.color i{width:1rem;height:1rem;border:1px solid #b0bfc5;border-radius:3px}
 </style>
-<script src="/model-colors.js" defer></script>
+<script src="/model-colors.js?v=carpete-1" defer></script>
 </head>
 <body>
 <main>
@@ -27,7 +27,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const status=document.getElementById('status');
   const history=document.getElementById('history');
   const date=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
-  const colors=window.emcModelColors.colors;
+  const {colorAt}=window.emcModelColors;
   function node(tag,text,cls) {
     const el=document.createElement(tag);
     if(text)el.textContent=text;
@@ -48,8 +48,9 @@ document.addEventListener('DOMContentLoaded',()=>{
       node('p',situation+' · Vencimento '+date.format(record.expires*1000)));
     const swatches=node('p','','row');
     for(const key of new Set(Object.values(record.colors))){
-      if(!colors[key])continue;
-      const [label,hex]=colors[key];
+      const color=colorAt(key,record.paletteVersion ?? 1);
+      if(!color)continue;
+      const [label,hex]=color;
       const chip=node('span',label,'color');
       const icon=node('i');icon.style.background=hex;icon.setAttribute('aria-hidden','true');
       chip.prepend(icon);swatches.append(chip);

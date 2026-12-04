@@ -134,7 +134,7 @@ async function readModel(source, root, password) {
   return plain[0] === 31 && plain[1] === 139 ? unzip(plain,{maxOutputLength:100*1024*1024}) : plain;
 }
 
-function sharedPage(html, model, expires, source, {colors, custom=false}={}) {
+function sharedPage(html, model, expires, source, {colors, custom=false, paletteVersion=1}={}) {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match=>match[1]);
   const library = scripts.find(s=>s.includes('window.__emc3d={'));
   const libraryEnd = library.indexOf(';',library.indexOf('window.__emc3d={'));
@@ -158,7 +158,7 @@ function sharedPage(html, model, expires, source, {colors, custom=false}={}) {
   const modelDimensions = baby ? [2, 1.8, 1.7] : source.dimensions;
   const extraArgs = source.exterior
     ? ', '+JSON.stringify(modelDimensions)+", {decoder:route+'/meshopt_decoder.js'"+(source.needsBranding ? ', brandBoard:brandInformationBoard' : '')+'}'
-    : ', '+JSON.stringify(baby ? modelDimensions : null)+', {colors:'+JSON.stringify(colors ?? null)+'}';
+    : ', '+JSON.stringify(baby ? modelDimensions : null)+', {colors:'+JSON.stringify(colors ?? null)+',paletteVersion:'+JSON.stringify(paletteVersion)+'}';
   const call = `const expiresAt=${expires === null ? 'null' : expires*1000};
 const checkClassic=${Boolean(custom && colors)};
 function expire(){
@@ -212,7 +212,7 @@ header{position:absolute;inset:0 0 auto;z-index:2;padding:14px 18px;background:#
 #toolbar button{background:#263c49;color:white;border:0;border-radius:8px;padding:12px 16px;font:600 14px system-ui;white-space:nowrap}
 #notice{position:absolute;z-index:1;inset:auto 12px 70px;text-align:center;pointer-events:none;font-size:14px}</style></head>
 <body><header>${title}</header><main id="stage"></main><p id="notice" role="status">Carregando 3D…</p><div id="toolbar"></div>
-<script src="/model-colors.js"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
+<script src="/model-colors.js?v=carpete-1"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
 }
 
 function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleModel}) {
@@ -251,7 +251,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
         const source=modelSource(html,item.colorModel);
         if (!source) return message(res,404,'Modelo indisponível.');
         if (sale[3]) return message(res,200,await readModel(source,root,password),'model/gltf-binary');
-        return message(res,200,sharedPage(html,item.colorModel,null,source,{colors:item.colors}),'text/html; charset=utf-8');
+        return message(res,200,sharedPage(html,item.colorModel,null,source,{colors:item.colors,paletteVersion:item.paletteVersion}),'text/html; charset=utf-8');
       }
       if (issuing) {
         if (req.method !== 'POST') return message(res,405,'Método não permitido.');
@@ -289,7 +289,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
         const payload = model+'.'+expires+'.'+nonce+(custom ? '.c' : '');
         const token = payload+'.'+signature(await getSecret(),payload);
         const link = '/compartilhado/'+token;
-        if (custom) await colorHistory.create({nonce,model,colors,expires,path:link,createdAt:new Date().toISOString()});
+        if (custom) await colorHistory.create({nonce,model,colors,paletteVersion:palettes.version,expires,path:link,createdAt:new Date().toISOString()});
         return message(res,201,JSON.stringify({path:link,expires}),'application/json');
       }
       const [, , token, action, extra] = pathname.split('/');
@@ -363,7 +363,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
         }
         return message(res,200,modelData,'model/gltf-binary');
       }
-      return message(res,200,sharedPage(html,model,Number(expires),source,{colors:record?.resetAt?null:record?.colors,custom:Boolean(custom)}),'text/html; charset=utf-8');
+      return message(res,200,sharedPage(html,model,Number(expires),source,{colors:record?.resetAt?null:record?.colors,custom:Boolean(custom),paletteVersion:record?.paletteVersion}),'text/html; charset=utf-8');
     } catch (error) {
       console.error('Falha ao compartilhar modelo:',error.message);
       return message(res,500,'Não foi possível abrir o compartilhamento.');

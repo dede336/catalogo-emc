@@ -3,18 +3,57 @@
   else root.emcModelColors = factory();
 })(typeof window === 'undefined' ? globalThis : window, function() {
   const colors = Object.freeze({
-    verde: ['Verde', '#168449'],
+    verde: ['Verde', '#20b84b'],
     lima: ['Verde limão siciliano / neon', '#bbf122'],
     laranja: ['Laranja neon', '#ff6900'],
     vermelho: ['Vermelho', '#dc252d'],
-    azulEscuro: ['Azul escuro', '#163a83'],
+    azulEscuro: ['Azul escuro', '#000071'],
     azulClaro: ['Azul claro', '#55bff2'],
     rosa: ['Rosa neon', '#ff38aa'],
     preto: ['Preto', '#202024'],
-    cinza: ['Cinza', '#7d8289'],
+    cinza: ['Cinza carpete', '#666666'],
     branco: ['Branco', '#ffffff'],
   });
+  const previousColors = {verde:['Verde','#168449'],azulEscuro:['Azul escuro','#163a83'],cinza:['Cinza','#7d8289']};
+  const version = 2;
+  const colorAt = (color,paletteVersion) => (paletteVersion===1 && previousColors[color]) || colors[color];
   const limit = 120;
+  const carpetUrl = '/assets/carpete-cinza.jpg';
+  let carpetTexture;
+
+  function loadCarpet(engine) {
+    carpetTexture ??= new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        const texture = new engine.bt(image);
+        texture.colorSpace = 'srgb';
+        texture.flipY = false;
+        texture.wrapS = texture.wrapT = 1000; // RepeatWrapping
+        texture.needsUpdate = true;
+        resolve(texture);
+      };
+      image.onerror = () => reject(Error('Textura de carpete indisponível.'));
+      image.src = carpetUrl;
+    }).catch(error => { carpetTexture = undefined; throw error; });
+    return carpetTexture;
+  }
+
+  function addCarpetUvs(mesh, engine) {
+    const positions = mesh.geometry?.getAttribute('position');
+    if (!positions?.count || !engine.gt) return null;
+    const geometry = mesh.geometry.clone();
+    geometry.computeBoundingBox();
+    const {min,max} = geometry.boundingBox;
+    const axes = ['x','y','z'].sort((a,b) => (max[b]-min[b])-(max[a]-min[a])).slice(0,2);
+    const uv = new Float32Array(positions.count * 2);
+    const getters = {x:'getX',y:'getY',z:'getZ'};
+    axes.forEach((axis,index) => {
+      const size = max[axis]-min[axis] || 1;
+      for (let i=0; i<positions.count; i++) uv[i*2+index] = (positions[getters[axis]](i)-min[axis])/size;
+    });
+    geometry.setAttribute('uv',new engine.gt(uv,2));
+    return geometry;
+  }
   function normalize(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const entries = Object.entries(value);
@@ -30,15 +69,102 @@
     if (model === 'playgroundbaby' || model === 'playgroundbaby2') return 'diversos-playground-baby';
     return null;
   }
-  function editable(mesh, mat, model) {
-    if (!mat?.color || mat.transparent || mat.color.getHSL({}).s < .18) return false;
-    if (mat.metalness >= .65 && mat.roughness < .55) return false;
-    const fixed = /metalon|conex|connect|fitting|junction|coupler|chassis|estrutura[_ -]?met[aá]lica/i;
-    if (fixed.test(mat.name)) return false;
-    for (let node = mesh; node && node !== model; node = node.parent) {
-      if (fixed.test(node.name)) return false;
+  const textureSamples = new WeakMap();
+  const neutralImages = new WeakMap();
+
+  function pixels(image, limit) {
+    const width = image?.width, height = image?.height;
+    if (!width || !height || typeof document === 'undefined') return null;
+    const scale = Math.min(1,limit/Math.max(width,height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1,Math.round(width*scale));
+    canvas.height = Math.max(1,Math.round(height*scale));
+    const context = canvas.getContext('2d',{willReadFrequently:true});
+    if (!context) return null;
+    try {
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      return {canvas,context,data:context.getImageData(0,0,canvas.width,canvas.height)};
+    } catch {
+      return null;
     }
-    return true;
+  }
+
+  function coloredTexture(texture) {
+    const image = texture?.image;
+    if (!image || typeof image !== 'object') return false;
+    if (textureSamples.has(image)) return textureSamples.get(image);
+    const sample = pixels(image,24);
+    if (!sample) return false;
+    let opaque=0, colored=0;
+    const bytes = sample.data.data;
+    for (let i=0;i<bytes.length;i+=4) {
+      if (bytes[i+3]<80) continue;
+      opaque++;
+      const range = Math.max(bytes[i],bytes[i+1],bytes[i+2])-Math.min(bytes[i],bytes[i+1],bytes[i+2]);
+      if (range>30) colored++;
+    }
+    const result = opaque>0 && colored>=opaque*.15;
+    textureSamples.set(image,result);
+    return result;
+  }
+
+  function neutralTexture(texture) {
+    const image = texture.image;
+    let neutral = neutralImages.get(image);
+    if (!neutral) {
+      const sample = pixels(image,1536);
+      if (!sample) return null;
+      const {canvas,context,data} = sample;
+      const bytes = data.data;
+      let total=0,count=0;
+      const luma=i=>.2126*bytes[i]+.7152*bytes[i+1]+.0722*bytes[i+2];
+      for (let i=0;i<bytes.length;i+=4) {
+        if (bytes[i+3]<80) continue;
+        total+=luma(i);
+        count++;
+      }
+      const average=count?total/count:0;
+      for (let i=0;i<bytes.length;i+=4) {
+        const value=235+(luma(i)-average)*.55;
+        bytes[i]=bytes[i+1]=bytes[i+2]=value;
+      }
+      context.putImageData(data,0,0);
+      neutral=canvas;
+      neutralImages.set(image,neutral);
+    }
+    const map=texture.clone();
+    map.source=new texture.source.constructor(neutral);
+    map.needsUpdate=true;
+    return map;
+  }
+
+  function isTube(mesh) {
+    if (!mesh.geometry?.computeBoundingBox) return false;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const {min,max}=mesh.geometry.boundingBox;
+    const lengths=[max.x-min.x,max.y-min.y,max.z-min.z].sort((a,b)=>b-a);
+    return lengths[0]>lengths[1]*3 && lengths[2]>lengths[1]*.45;
+  }
+
+  function editable(mesh, mat, model) {
+    if (!mat?.color || mat.opacity < .85) return false;
+    const connector=/conex|connect|fitting|junction|coupler|abracadeira|emenda/i;
+    const frame=/metalon|chassis|estrutura[_ -]?metalica/i;
+    const padding=/protectube|protetor|prote[cç][aã]o|espuma|acolcho|padding|padded|foam|revestimento|vinil|vinyl|capa[_ -]?(?:tubo|poste|barra)/i;
+    let wrapped=false;
+    const names=[mat.name];
+    for (let node=mesh;node && node!==model;node=node.parent) names.push(node.name);
+    for (const label of names) {
+      const name=(label ?? '').normalize('NFD').replace(/\p{Diacritic}/gu,'');
+      if (connector.test(name)) return false;
+      wrapped ||= padding.test(name);
+      if (frame.test(name) && !wrapped) return false;
+    }
+    if (wrapped) return true;
+    if (mat.metalness >= .65 && mat.roughness < .55) return false;
+    const hsl=mat.color.getHSL({});
+    return hsl.s>=.15 || coloredTexture(mat.map) ||
+      (hsl.l<=.22 && mat.roughness>=.6 && (mat.metalness ?? 0)<.6 && isTube(mesh));
   }
   function parts(model) {
     const entries = new Map();
@@ -59,13 +185,22 @@
     const {entries, byMesh} = parts(model);
     const original = new Map();
     const applied = new Map();
+    const geometries = new Map();
+    const textures = new Set();
     function restore() {
+      for (const [mesh, geometry] of geometries) {
+        mesh.geometry.dispose();
+        mesh.geometry = geometry;
+      }
+      geometries.clear();
       for (const [mesh, material] of original) mesh.material = material;
       for (const material of applied.values()) material.dispose();
+      for (const texture of textures) texture.dispose();
+      textures.clear();
       original.clear();
       applied.clear();
     }
-    function apply(palette) {
+    function apply(palette, paletteVersion = version) {
       restore();
       for (const [key, color] of Object.entries(palette ?? {})) {
         const part = entries.get(key);
@@ -73,15 +208,44 @@
         const {mesh, mat, slot} = part;
         if (!original.has(mesh)) original.set(mesh, mesh.material);
         const clone = mat.clone();
-        clone.color.set(colors[color][1]);
+        clone.color.set(colorAt(color,paletteVersion)[1]);
         if (Array.isArray(mesh.material)) {
           mesh.material = mesh.material.slice();
           mesh.material[slot] = clone;
         } else mesh.material = clone;
         applied.set(key, clone);
+        if (paletteVersion!==1 && color!=='cinza' && coloredTexture(mat.map)) {
+          const texture=neutralTexture(mat.map);
+          if (texture) {
+            clone.map=texture;
+            clone.needsUpdate=true;
+            textures.add(texture);
+          }
+        }
+        const engine = typeof window !== 'undefined' ? window.__emc3d : undefined;
+        if (color==='cinza' && paletteVersion!==1 && engine?.bt && mesh.geometry?.getAttribute) {
+          loadCarpet(engine).then(texture => {
+            if (applied.get(key)!==clone) return;
+            if (!mesh.geometry.getAttribute('uv')) {
+              const geometry = addCarpetUvs(mesh,engine);
+              if (!geometry) return;
+              geometries.set(mesh,mesh.geometry);
+              mesh.geometry = geometry;
+            }
+            clone.map = texture;
+            clone.color.set('#ffffff');
+            if (typeof clone.roughness==='number') clone.roughness = .9;
+            if (typeof clone.metalness==='number') clone.metalness = 0;
+            if (clone.emissive && clone.emissiveIntensity > 0) {
+              clone.emissiveMap = null;
+              clone.emissiveIntensity = 0;
+            }
+            clone.needsUpdate = true;
+          }).catch(error=>console.warn(error.message));
+        }
       }
     }
     return {entries, byMesh, apply, restore};
   }
-  return {colors, limit, normalize, productForModel, preview};
+  return {colors, colorAt, version, carpetUrl, limit, normalize, productForModel, preview};
 });

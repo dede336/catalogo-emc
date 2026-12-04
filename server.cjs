@@ -61,6 +61,7 @@ const publicAssets = new Set([
  '/entradas.css',
  '/account-icon.js',
  '/model-colors.js',
+ '/assets/carpete-cinza.jpg',
  '/assets/nav-sales.png',
  '/assets/nav-user-admin.png',
  '/assets/nav-user-emc.png',
