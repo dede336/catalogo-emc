@@ -210,9 +210,22 @@
           if (mesh.isMesh && mesh.layers.test(camera.layers)) mesh.raycast(raycaster,hits);
         });
         hits.sort((a,b)=>a.distance-b.distance);
-        const hit = hits[0];
-        const key = hit && canPaint.byMesh.get(hit.object) + ':' + (hit.face?.materialIndex ?? 0);
-        selected = canPaint.entries.has(key) ? key : undefined;
+        let hit, key;
+        for (const candidate of hits) {
+          const {object,face} = candidate;
+          const slot = face?.materialIndex ?? 0;
+          const material = Array.isArray(object.material) ? object.material[slot] : object.material;
+          if (material?.visible === false || material?.opacity === 0) continue;
+          hit ??= candidate;
+          const part = canPaint.byMesh.get(object) + ':' + slot;
+          if (canPaint.entries.has(part)) {
+            key = part;
+            break;
+          }
+          // A strand in front of the model should not intercept clicks through a net.
+          if (!/(?:^|[^a-z])(?:rede|net(?:ting)?|tela[ _-]+vazada)(?:[^a-z]|$)/i.test(object.name + ' ' + material?.name)) break;
+        }
+        selected = key;
         update(selected ? 'Peça selecionada. Escolha a cor.' :
           hit ? 'Essa peça mantém a cor original.' : 'Toque em uma peça colorida do brinquedo.');
       }

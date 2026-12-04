@@ -165,27 +165,36 @@
     });
   }
 
+  const normalizeName = label => (label ?? '').normalize('NFD').replace(/\p{Diacritic}/gu,'');
+  const connector=/conex|connect|fitting|junction|coupler|abracadeira|emenda/i;
+  const bareMetal=/galvaniz|cromad|chapado[_ -]?metal|(?:^|[^a-z])(?:aco|steel|chrome|aluminio|aluminum)(?:[^a-z]|$)/i;
+  const frame=/metalon|chassis|estrutura[_ -]?metalica/i;
+  const padding=/protect[ _-]?tub[eo]|protec?tor|protecao|espuma|acolcho|padding|padded|foam|revestimento|vinil|vinyl|emborrach|plastific|capa[ _-]*(?:(?:de|do)[ _-]+)?(?:tubo|poste|barra|metalon)/i;
+  const pigment=/^(?:_?color[_ .-]|cor[_ .-])|(?:^|[^a-z])(?:verde|laranja|vermelho|azul|rosa|amarelo|roxo|lime|cyan|magenta)(?:[^a-z]|$)/i;
+
   function editable(mesh, mat, model, slot) {
     if (!mat?.color || mat.opacity < .85) return false;
-    const normalize = label => (label ?? '').normalize('NFD').replace(/\p{Diacritic}/gu,'');
-    const connector=/conex|connect|fitting|junction|coupler|abracadeira|emenda/i;
-    const bareMetal=/galvaniz|cromad|chapado[_ -]?metal|(?:^|[^a-z])(?:aco|steel|chrome|aluminio|aluminum)(?:[^a-z]|$)/i;
-    const frame=/metalon|chassis|estrutura[_ -]?metalica/i;
-    const padding=/protect[_ -]?tube|protetor|protecao|espuma|acolcho|padding|padded|foam|revestimento|vinil|vinyl|capa[_ -]?(?:tubo|poste|barra)/i;
-    const materialName = normalize(mat.name);
-    const meshName = normalize(mesh.name);
-    if (connector.test(materialName) || bareMetal.test(materialName)) return false;
-    let wrapped = padding.test(materialName);
-    for (let node=mesh;node && node!==model;node=node.parent) {
-      const name = normalize(node.name);
-      if (connector.test(name) || (bareMetal.test(name) && !padding.test(name))) return false;
-      wrapped ||= padding.test(name);
-    }
-    if (wrapped) return true;
-    if (frame.test(materialName) || frame.test(meshName)) return false;
+    const materialName = normalizeName(mat.name);
+    const meshName = normalizeName(mesh.name);
+    const wrappedMaterial = padding.test(materialName);
+    if (connector.test(materialName) || connector.test(meshName)) return false;
+    if (!wrappedMaterial && (bareMetal.test(materialName) || frame.test(materialName))) return false;
+    if (wrappedMaterial || padding.test(meshName)) return true;
     if (mat.metalness >= .65 && mat.roughness < .55) return false;
+
+    let underMetal = bareMetal.test(meshName) || frame.test(meshName);
+    for (let node=mesh.parent;node && node!==model;node=node.parent) {
+      const name = normalizeName(node.name);
+      if (connector.test(name)) return false;
+      if (padding.test(name) && !underMetal) return true;
+      underMetal ||= bareMetal.test(name);
+    }
     const hsl=mat.color.getHSL({});
-    return hsl.s>=.15 || coloredTexture(mat.map) || coloredVertices(mesh,mat,slot) ||
+    if (underMetal && (mat.metalness ?? 0)>=.6) return false;
+    const colored = (hsl.s>=.15 && (!underMetal || pigment.test(materialName))) ||
+      coloredTexture(mat.map) || coloredVertices(mesh,mat,slot);
+    if (underMetal) return colored;
+    return colored ||
       (hsl.l<=.22 && mat.roughness>=.5 && (mat.metalness ?? 0)<.6 && isTube(mesh));
   }
   function parts(model) {
