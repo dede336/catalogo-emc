@@ -43,6 +43,8 @@ async function canOpenDiversos(req,product){
  return access.admin || access.products.includes(product);
 }
 const sharedRequest=createShareHandler({root,password,authorized,
+ isAdmin:req=>accounts.session(req)?.role==='admin',
+ saleModel:salesRequest.saleModel,
  canOpenModel:(req,model)=>{
   const product=productForModel(model);
   return !product || canOpenDiversos(req,product);
@@ -58,6 +60,7 @@ const publicPages = new Map([
 const publicAssets = new Set([
  '/entradas.css',
  '/account-icon.js',
+ '/model-colors.js',
  '/assets/nav-sales.png',
  '/assets/nav-user-admin.png',
  '/assets/nav-user-emc.png',

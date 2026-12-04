@@ -1,0 +1,192 @@
+(async () => {
+  try {
+    const admin = fetch('/api/session',{cache:'no-store'})
+      .then(async res=>res.ok && (await res.json()).role==='admin').catch(()=>false);
+    const engine = window.__emc3d;
+    const palette = window.emcModelColors;
+    const addDimensions = window.emcAddDimensions;
+    if (!engine?.Ray || !palette || !addDimensions) return;
+
+    const style = document.createElement('style');
+    style.textContent = '.emc-color-panel{position:absolute;top:max(60px,10vh);right:.75rem;z-index:150;max-width:min(21rem,calc(100% - 1.5rem));padding:.85rem;background:#142b3b;color:#f4f9fb;border:1px solid #9cc3d5;border-radius:.7rem;font:16px system-ui}.emc-color-panel[hidden]{display:none!important}.emc-color-panel header{position:static!important;display:flex;justify-content:space-between;align-items:center;gap:.5rem}.emc-color-panel p{margin:.5rem 0}.emc-color-panel .color-options{display:grid;grid-template-columns:repeat(5,1fr);gap:.35rem;margin:.65rem 0}.emc-color-panel button{min-height:44px;padding:.35rem .5rem;border:1px solid #7c9ba8;border-radius:.4rem;background:#244458;color:inherit;font:600 .9rem system-ui;cursor:pointer}.emc-color-panel .color-options button{border:2px solid #a2b7c4}.emc-color-panel button:disabled{opacity:.5;cursor:default}.emc-color-panel .color-actions{display:flex;flex-wrap:wrap;gap:.4rem}';
+    document.head.append(style);
+
+    function button(label, action) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = label;
+      el.onclick = action;
+      return el;
+    }
+
+    function editor(n, model, camera, container, bar) {
+      const selectedModel = () => n === 'vila-do-sol'
+        ? (container.querySelector('[data-baby-variant="2"][aria-pressed="true"]') ? 'playgroundbaby2' : 'playgroundbaby')
+        : String(n);
+      if (!palette.productForModel(selectedModel()) || bar.querySelector('[data-edit-colors]')) return;
+
+      const canPaint = palette.preview(model);
+      const assignments = {};
+      let selected;
+      let pointer;
+      const panel = document.createElement('aside');
+      panel.className = 'emc-color-panel';
+      panel.hidden = true;
+      panel.setAttribute('aria-label','Personalizar cores');
+      const header = document.createElement('header');
+      const heading = document.createElement('strong');
+      heading.textContent = 'Personalizar cores';
+      const instructions = document.createElement('p');
+      instructions.setAttribute('role','status');
+      const options = document.createElement('div');
+      options.className = 'color-options';
+      const actions = document.createElement('div');
+      actions.className = 'color-actions';
+
+      const close = button('Fechar', () => {
+        panel.hidden = true;
+        for (const key of Object.keys(assignments)) delete assignments[key];
+        canPaint.restore();
+        selected = undefined;
+        toggle.focus();
+      });
+      header.append(heading,close);
+
+      const swatches = Object.entries(palette.colors).map(([id,[label,hex]]) => {
+        const swatch = button('', () => {
+          if (!selected) return;
+          if (!Object.hasOwn(assignments,selected) && Object.keys(assignments).length >= palette.limit) {
+            instructions.textContent = 'Limite de peças selecionadas atingido.';
+            return;
+          }
+          assignments[selected] = id;
+          update('Cor aplicada à peça: ' + label + '.');
+        });
+        swatch.style.background = hex;
+        swatch.title = label;
+        swatch.setAttribute('aria-label',label);
+        return swatch;
+      });
+      options.append(...swatches);
+
+      const resetPiece = button('Cor original da peça', () => {
+        delete assignments[selected];
+        update('Peça voltou à cor original.');
+      });
+      const resetAll = button('Clássico', () => {
+        for (const key of Object.keys(assignments)) delete assignments[key];
+        update('Cores originais restauradas.');
+      });
+      const share = button('Link por 3 dias', async () => {
+        share.disabled = true;
+        try {
+          const response = await fetch('/api/share',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({model:selectedModel(),colors:assignments})});
+          if (!response.ok) throw Error(await response.text());
+          const {path} = await response.json();
+          link.value = new URL(path,location.origin).href;
+          output.hidden = false;
+          link.focus();
+          link.select();
+          instructions.textContent = 'Link criado. Ele fica salvo no histórico de 3D.';
+        } catch (error) {
+          instructions.textContent = error.message || 'Não foi possível gerar o link.';
+        } finally {
+          share.disabled = !Object.keys(assignments).length;
+        }
+      });
+      const sale = button('Usar na venda', () => {
+        const modelId = selectedModel();
+        location.assign('/vendas?' + new URLSearchParams({modo:'venda',modelo:palette.productForModel(modelId),
+          modeloCor:modelId,cores:JSON.stringify(assignments)}));
+      });
+      actions.append(resetPiece,resetAll,share,sale);
+
+      const output = document.createElement('div');
+      output.hidden = true;
+      const link = document.createElement('input');
+      link.type = 'url';
+      link.readOnly = true;
+      link.style.width = '100%';
+      link.setAttribute('aria-label','Link do 3D personalizado');
+      const copy = button('Copiar link',async () => {
+        try { await navigator.clipboard.writeText(link.value);instructions.textContent = 'Link copiado.'; }
+        catch { link.focus();link.select(); }
+      });
+      output.append(link,copy);
+      panel.append(header,instructions,options,actions,output);
+
+      function update(message) {
+        canPaint.apply(assignments);
+        const hasColors = Boolean(Object.keys(assignments).length);
+        for (const swatch of swatches) swatch.disabled = !selected;
+        resetPiece.disabled = !Object.hasOwn(assignments,selected);
+        resetAll.disabled = share.disabled = sale.disabled = !hasColors;
+        instructions.textContent = message;
+      }
+
+      function down(event) {
+        if (!panel.hidden && event.target.matches('canvas')) pointer = [event.clientX,event.clientY,event.pointerId];
+      }
+      function up(event) {
+        if (panel.hidden || !pointer || pointer[2] !== event.pointerId) return;
+        const [x,y] = pointer;
+        pointer = undefined;
+        if (!event.target.matches('canvas') || Math.hypot(event.clientX-x,event.clientY-y) > 7) return;
+        const bounds = event.target.getBoundingClientRect();
+        model.updateWorldMatrix(true,true);
+        camera.updateWorldMatrix(true,false);
+        const origin = camera.getWorldPosition(new engine.L());
+        const direction = new engine.L((event.clientX-bounds.left)/bounds.width*2-1,
+          1-(event.clientY-bounds.top)/bounds.height*2,.5).unproject(camera).sub(origin).normalize();
+        const raycaster = {ray:new engine.Ray(origin,direction),near:0,far:camera.far,camera};
+        const hits = [];
+        model.traverseVisible(mesh => {
+          if (mesh.isMesh && mesh.layers.test(camera.layers)) mesh.raycast(raycaster,hits);
+        });
+        hits.sort((a,b)=>a.distance-b.distance);
+        const hit = hits[0];
+        const key = hit && canPaint.byMesh.get(hit.object) + ':' + (hit.face?.materialIndex ?? 0);
+        selected = canPaint.entries.has(key) ? key : undefined;
+        update(selected ? 'Peça selecionada. Escolha a cor.' :
+          hit ? 'Essa peça mantém a cor original.' : 'Toque em uma peça colorida do brinquedo.');
+      }
+
+      const toggle = button('Personalizar cores', () => {
+        panel.hidden = false;
+        output.hidden = true;
+        update(canPaint.entries.size ? 'Toque em uma peça colorida do brinquedo.' : 'Este modelo não tem peças coloridas editáveis.');
+      });
+      toggle.dataset.editColors = '';
+      bar.append(toggle);
+      container.append(panel);
+      container.addEventListener('pointerdown',down);
+      container.addEventListener('pointerup',up);
+
+      return () => {
+        canPaint.restore();
+        panel.remove();
+        toggle.remove();
+        container.removeEventListener('pointerdown',down);
+        container.removeEventListener('pointerup',up);
+      };
+    }
+
+    window.emcAddDimensions = function(n,model,camera,container,bar) {
+      const release = addDimensions.apply(this,arguments);
+      if (!model || !camera || !container || !bar) return release;
+      let released = false;
+      let cleanup;
+      admin.then(allowed=>{
+        if (allowed && !released) cleanup = editor(n,model,camera,container,bar);
+      }).catch(error=>console.error('Paleta de cores indisponível:',error.message));
+      return () => {
+        released = true;
+        cleanup?.();
+        if (typeof release === 'function') release();
+      };
+    };
+  } catch (error) {
+    console.error('Paleta de cores indisponível:',error.message);
+  }
+})();

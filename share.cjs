@@ -5,6 +5,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 const { gunzip, brotliDecompress } = require('node:zlib');
+const colorHistory = require('./share-colors.cjs');
+const palettes = require('./public/model-colors.js');
 
 const deriveKey = promisify(crypto.pbkdf2);
 const unzip = promisify(gunzip);
@@ -15,7 +17,10 @@ const babyModels = new Map([
   ['playgroundbaby', {title:'Playground Baby • Modelo 1', file:'assets/diversos/playground-baby-tubos-redondos.glb'}],
   ['playgroundbaby2', {title:'Playground Baby • Modelo 2', file:'assets/diversos/playground-baby-sem-rampa-direita.glb'}]
 ]);
-const tokenPattern = /^([a-z0-9]+)\.(\d{10})\.([a-f0-9]{32})\.([a-f0-9]{64})$/;
+const tokenPattern = /^([a-z0-9]+)\.(\d{10})\.([a-f0-9]{32})(\.c)?\.([a-f0-9]{64})$/;
+const saleViewer = /^\/vendas\/3d\/([a-f0-9-]{36})\/([a-z0-9-]+)(?:\/(modelo\.glb))?$/;
+const resetColors = /^\/api\/admin\/3d-personalizados\/([a-f0-9]{32})\/classico$/;
+const customLifetime = 3 * 24 * 60 * 60;
 const deviceCookie = 'emc_share_device';
 const blocked = 'Este link já está vinculado a outro navegador. Peça um novo link ao vendedor para acessar por aqui.';
 const privateHeaders = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'};
@@ -129,7 +134,7 @@ async function readModel(source, root, password) {
   return plain[0] === 31 && plain[1] === 139 ? unzip(plain,{maxOutputLength:100*1024*1024}) : plain;
 }
 
-function sharedPage(html, model, expires, source) {
+function sharedPage(html, model, expires, source, {colors, custom=false}={}) {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match=>match[1]);
   const library = scripts.find(s=>s.includes('window.__emc3d={'));
   const libraryEnd = library.indexOf(';',library.indexOf('window.__emc3d={'));
@@ -153,27 +158,38 @@ function sharedPage(html, model, expires, source) {
   const modelDimensions = baby ? [2, 1.8, 1.7] : source.dimensions;
   const extraArgs = source.exterior
     ? ', '+JSON.stringify(modelDimensions)+", {decoder:route+'/meshopt_decoder.js'"+(source.needsBranding ? ', brandBoard:brandInformationBoard' : '')+'}'
-    : baby ? ', '+JSON.stringify(modelDimensions) : '';
-  const call = `const expiresAt=${expires*1000};
+    : ', '+JSON.stringify(baby ? modelDimensions : null)+', {colors:'+JSON.stringify(colors ?? null)+'}';
+  const call = `const expiresAt=${expires === null ? 'null' : expires*1000};
+const checkClassic=${Boolean(custom && colors)};
 function expire(){
- if(Date.now()<expiresAt)return;
+ if(expiresAt===null||Date.now()<expiresAt)return;
  document.getElementById('stage')?.remove();
  document.getElementById('toolbar')?.remove();
  const notice=document.getElementById('notice');
  notice.textContent='Link expirado. Peça um novo compartilhamento ao vendedor.';
 }
-setTimeout(expire,Math.max(0,expiresAt-Date.now()));
+if(expiresAt!==null) setTimeout(expire,Math.max(0,expiresAt-Date.now()));
+if(checkClassic) {
+ const timer=setInterval(async()=>{
+  if(Date.now()>=expiresAt){clearInterval(timer);return;}
+  if(document.visibilityState!=='visible')return;
+  try{
+   const res=await fetch(location.pathname+'/cores',{cache:'no-store'});
+   if(res.ok && (await res.json()).classic) location.reload();
+  }catch {}
+ },15000);
+}
 document.addEventListener('visibilitychange',expire);
 async function openSharedModel(){
- if(Date.now()>=expiresAt){expire();return;}
+ if(expiresAt!==null&&Date.now()>=expiresAt){expire();return;}
  const route=location.pathname.replace(/\\/$/,'');
  const notice=document.getElementById('notice');
  try{
-  if (!${baby || source.exterior}) {
+  if (!${baby || source.exterior || custom || expires === null}) {
    const access=await fetch(route+'/vincular',{method:'POST',headers:{'X-EMC-Share':'1'},cache:'no-store'});
    if(!access.ok){notice.textContent=await access.text();return;}
   }
-  if(Date.now()>=expiresAt){expire();return;}
+  if(expiresAt!==null&&Date.now()>=expiresAt){expire();return;}
   standaloneStart(${JSON.stringify(number)},window.emcLightenTrampolineGray,window.emcTrampolineMetal,route+'/modelo.glb'${extraArgs});
  }catch{
   notice.textContent='Não foi possível abrir o passeio. Tente novamente.';
@@ -196,18 +212,47 @@ header{position:absolute;inset:0 0 auto;z-index:2;padding:14px 18px;background:#
 #toolbar button{background:#263c49;color:white;border:0;border-radius:8px;padding:12px 16px;font:600 14px system-ui;white-space:nowrap}
 #notice{position:absolute;z-index:1;inset:auto 12px 70px;text-align:center;pointer-events:none;font-size:14px}</style></head>
 <body><header>${title}</header><main id="stage"></main><p id="notice" role="status">Carregando 3D…</p><div id="toolbar"></div>
-<script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
+<script src="/model-colors.js"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
 }
 
-function createShareHandler({root,password,authorized,canOpenModel}) {
+function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleModel}) {
   let secret;
   const getSecret = () => secret ??= readShareKey(path.join(path.dirname(root),'.env.share-key'));
   const bindings = path.join(path.dirname(root),'.env.share-bindings');
   let nextCleanup = 0;
   return async function sharedRequest(req,res,pathname) {
     const issuing = pathname === '/api/share';
-    if (!issuing && !pathname.startsWith('/compartilhado/')) return false;
+    const historyPage = pathname === '/admin/3d-personalizados';
+    const historyApi = pathname === '/api/admin/3d-personalizados';
+    const reset = resetColors.exec(pathname);
+    const sale = saleViewer.exec(pathname);
+    if (!issuing && !historyPage && !historyApi && !reset && !sale && !pathname.startsWith('/compartilhado/')) return false;
     try {
+      if (historyPage || historyApi || reset) {
+        if (!isAdmin(req)) return message(res,403,'Acesso restrito ao Admin.');
+        if (req.method !== (reset ? 'POST' : 'GET')) return message(res,405,'Método não permitido.');
+        if (historyPage) {
+          const html=await fs.readFile(path.join(root,'historico-cores.html'));
+          return message(res,200,html,'text/html; charset=utf-8');
+        }
+        if (reset) {
+          if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return message(res,403,'Origem inválida.');
+          const record=await colorHistory.reset(reset[1]);
+          if (!record) return message(res,404,'Link inexistente ou expirado.');
+          return message(res,200,JSON.stringify(record),'application/json');
+        }
+        return message(res,200,JSON.stringify(await colorHistory.list()),'application/json');
+      }
+      if (sale) {
+        if (req.method !== 'GET') return message(res,405,'Método não permitido.');
+        const item=await saleModel(req,sale[1],sale[2]);
+        if (!item) return message(res,404,'Modelo da venda indisponível.');
+        const html=await fs.readFile(path.join(root,'index.html'),'utf8');
+        const source=modelSource(html,item.colorModel);
+        if (!source) return message(res,404,'Modelo indisponível.');
+        if (sale[3]) return message(res,200,await readModel(source,root,password),'model/gltf-binary');
+        return message(res,200,sharedPage(html,item.colorModel,null,source,{colors:item.colors}),'text/html; charset=utf-8');
+      }
       if (issuing) {
         if (req.method !== 'POST') return message(res,405,'Método não permitido.');
         if (!authorized(req)) return message(res,401,'Entre no catálogo para compartilhar.');
@@ -217,10 +262,15 @@ function createShareHandler({root,password,authorized,canOpenModel}) {
         let body = '';
         for await (const part of req) {
           body += part;
-          if (body.length>256) return message(res,413,'Solicitação grande demais.');
+          if (body.length>8192) return message(res,413,'Solicitação grande demais.');
         }
-        let model;
-        try { model = JSON.parse(body)?.model; } catch {}
+        let request;
+        try { request = JSON.parse(body); } catch {}
+        const model = request?.model;
+        const custom = request?.colors !== undefined;
+        const colors = custom ? palettes.normalize(request.colors) : null;
+        if (custom && !isAdmin(req)) return message(res,403,'Somente o Admin pode compartilhar cores personalizadas.');
+        if (custom && (!colors || !palettes.productForModel(model))) return message(res,400,'Modelo ou cores inválidas.');
         const html = await fs.readFile(path.join(root,'index.html'),'utf8');
         const source = typeof model === 'string' && modelPattern.test(model) ? modelSource(html,model) : null;
         if (!source) {
@@ -234,30 +284,39 @@ function createShareHandler({root,password,authorized,canOpenModel}) {
           });
           if (!asset?.stat.isFile()) return message(res,404,'Modelo indisponível.');
         }
-        const expires = Math.floor(Date.now()/1000)+lifetime;
-        const payload = model+'.'+expires+'.'+crypto.randomBytes(16).toString('hex');
+        const expires = Math.floor(Date.now()/1000)+(custom ? customLifetime : lifetime);
+        const nonce = crypto.randomBytes(16).toString('hex');
+        const payload = model+'.'+expires+'.'+nonce+(custom ? '.c' : '');
         const token = payload+'.'+signature(await getSecret(),payload);
-        return message(res,201,JSON.stringify({path:'/compartilhado/'+token,expires}),'application/json');
+        const link = '/compartilhado/'+token;
+        if (custom) await colorHistory.create({nonce,model,colors,expires,path:link,createdAt:new Date().toISOString()});
+        return message(res,201,JSON.stringify({path:link,expires}),'application/json');
       }
       const [, , token, action, extra] = pathname.split('/');
       const match = tokenPattern.exec(token);
       const exteriorAsset = action === 'meshopt_decoder.js' || action === 'placa-logo-emc.png';
-      if (!match || extra !== undefined || (action && action !== 'modelo.glb' && action !== 'vincular' && !exteriorAsset) ||
+      if (!match || extra !== undefined || (action && action !== 'modelo.glb' && action !== 'vincular' && action !== 'cores' && !exteriorAsset) ||
           !modelPattern.test(match[1]) || (exteriorAsset && !match[1].startsWith('ext'))) {
         return message(res,404,'Link inválido.');
       }
       const claiming = action === 'vincular';
       if (req.method !== (claiming ? 'POST' : 'GET')) return message(res,405,'Método não permitido.');
-      const [,model,expires,nonce,mac] = match;
-      const expected = signature(await getSecret(),model+'.'+expires+'.'+nonce);
+      const [,model,expires,nonce,custom,mac] = match;
+      const expected = signature(await getSecret(),model+'.'+expires+'.'+nonce+(custom || ''));
       if (!crypto.timingSafeEqual(Buffer.from(mac,'hex'),Buffer.from(expected,'hex'))) {
         return message(res,404,'Link inválido.');
       }
       if (Date.now() >= Number(expires)*1000) {
         return message(res,410,'Link expirado. Peça um novo compartilhamento ao vendedor.');
       }
-      if (!await canOpenModel(req,model)) return message(res,403,'Entre com uma conta autorizada para abrir este brinquedo.');
-      if (!babyModels.has(model) && !model.startsWith('ext')) {
+      const record = custom ? await colorHistory.read(nonce) : null;
+      if (custom && (!record || record.model!==model || String(record.expires)!==expires)) return message(res,404,'Link inválido.');
+      if (action==='cores') {
+        if (!record) return message(res,404,'Link inválido.');
+        return message(res,200,JSON.stringify({classic:Boolean(record.resetAt)}),'application/json');
+      }
+      if (!custom && !await canOpenModel(req,model)) return message(res,403,'Entre com uma conta autorizada para abrir este brinquedo.');
+      if (!custom && !babyModels.has(model) && !model.startsWith('ext')) {
         const bindingPath = path.join(bindings,expires+'.'+nonce);
         const binding = await readBinding(bindingPath);
         const device = readDevice(req);
@@ -304,7 +363,7 @@ function createShareHandler({root,password,authorized,canOpenModel}) {
         }
         return message(res,200,modelData,'model/gltf-binary');
       }
-      return message(res,200,sharedPage(html,model,Number(expires),source),'text/html; charset=utf-8');
+      return message(res,200,sharedPage(html,model,Number(expires),source,{colors:record?.resetAt?null:record?.colors,custom:Boolean(custom)}),'text/html; charset=utf-8');
     } catch (error) {
       console.error('Falha ao compartilhar modelo:',error.message);
       return message(res,500,'Não foi possível abrir o compartilhamento.');

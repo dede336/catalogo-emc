@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Histórico de 3D | EMC</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#eef6f8;background:#102331;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}main{width:min(55rem,100%);margin:auto;padding:clamp(1rem,4vw,2rem)}
+a,button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.45rem .8rem;border:1px solid #8093a0;border-radius:.55rem;background:#223f51;color:inherit;text-decoration:none;font:inherit;font-weight:650}
+button{cursor:pointer}button:disabled{opacity:.5}article{padding:1rem;background:#263c49;border-radius:.7rem;margin:1rem 0}
+h2,p{margin:0 0 .55rem}h2{font-size:1.15rem}.row{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem}
+.color{display:inline-flex;align-items:center;gap:.35rem}.color i{width:1rem;height:1rem;border:1px solid #b0bfc5;border-radius:3px}
+</style>
+<script src="/model-colors.js" defer></script>
+</head>
+<body>
+<main>
+  <a href="/conta">Minha conta</a>
+  <h1>Histórico de 3D</h1>
+  <p id="status" role="status">Carregando histórico…</p>
+  <div id="history"></div>
+</main>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+  const endpoint='/api/admin/3d-personalizados';
+  const status=document.getElementById('status');
+  const history=document.getElementById('history');
+  const date=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+  const colors=window.emcModelColors.colors;
+  function node(tag,text,cls) {
+    const el=document.createElement(tag);
+    if(text)el.textContent=text;
+    if(cls)el.className=cls;
+    return el;
+  }
+  function title(model) {
+    if(model==='cama2m')return 'Cama elástica 2 m';
+    if(model.startsWith('tramp'))return 'Trampolim Modelo '+model.slice(5);
+    if(model.startsWith('playgroundbaby'))return 'Playground Baby · Modelo '+(model.endsWith('2')?2:1);
+    return 'Playground Modelo '+model;
+  }
+  function card(record) {
+    const box=node('article');
+    const expired=record.expires*1000<=Date.now();
+    const situation=expired?'Link expirado':record.resetAt?'Cor clássica':'Cores personalizadas';
+    box.append(node('h2',title(record.model)),node('p','Criado em '+date.format(new Date(record.createdAt))),
+      node('p',situation+' · Vencimento '+date.format(record.expires*1000)));
+    const swatches=node('p','','row');
+    for(const key of new Set(Object.values(record.colors))){
+      if(!colors[key])continue;
+      const [label,hex]=colors[key];
+      const chip=node('span',label,'color');
+      const icon=node('i');icon.style.background=hex;icon.setAttribute('aria-hidden','true');
+      chip.prepend(icon);swatches.append(chip);
+    }
+    box.append(swatches);
+    if(!expired){
+      const actions=node('div','','row');
+      const open=node('a','Abrir link');open.href=record.path;
+      actions.append(open);
+      if(!record.resetAt){
+        const reset=node('button','Voltar à cor clássica');reset.type='button';
+        reset.onclick=async()=>{
+          reset.disabled=true;
+          try{
+            const res=await fetch(endpoint+'/'+record.nonce+'/classico',{method:'POST'});
+            if(!res.ok)throw Error(await res.text());
+            box.replaceWith(card(await res.json()));
+            status.textContent='O link voltou à cor clássica.';
+          }catch(error){status.textContent=error.message;reset.disabled=false;}
+        };
+        actions.append(reset);
+      }
+      box.append(actions);
+    }
+    return box;
+  }
+  fetch(endpoint,{cache:'no-store'}).then(async res=>{
+    if(!res.ok)throw Error('Não foi possível abrir o histórico.');
+    const records=await res.json();
+    history.replaceChildren(...records.map(card));
+    status.textContent=records.length?'':'Nenhum 3D personalizado registrado.';
+  }).catch(error=>{status.textContent=error.message;});
+},{once:true});
+</script>
+</body>
+</html>

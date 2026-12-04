@@ -118,6 +118,10 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
   const mode=params.get('modo');
   const selectedModel=params.get('modelo');
   const creating=Boolean(selectedModel && (mode==='venda'||mode==='orcamento'));
+  let saleColors;
+  if (mode==='venda' && params.has('cores')) {
+    try {saleColors={colors:JSON.parse(params.get('cores')),colorModel:params.get('modeloCor')};} catch {}
+  }
   const quoteMode=creating ? mode==='orcamento' : params.get('historico')==='orcamentos'||mode==='orcamento';
   get('newDocument').hidden=!creating;
   get('documentHistory').hidden=get('historyNav').hidden=creating;
@@ -217,6 +221,14 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
       remove.onclick=()=>{lines.delete(id);showLines();};
       row.append(node('span',product.name+' · '+money(product.priceCents)+' cada','description'),label,
         node('span',money(quantity*product.priceCents)),remove);
+      if (saleColors && id===selectedModel) {
+        row.append(node('span','Cores personalizadas'));
+        const classic=node('button','Usar clássico','secondary');
+        classic.type='button';
+        classic.disabled=sending;
+        classic.onclick=()=>{saleColors=undefined;showLines();};
+        row.append(classic);
+      }
       list.append(row);
     }
     get('total').textContent='Total '+money(total);
@@ -280,7 +292,7 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
       formStatus.textContent=quoteMode?'Gerando orçamento…':'Enviando venda…';
       const record=await api('/api/sales',{requestId,kind:quoteMode?'quote':'sale',customer:get('customer').value,
         cpf:get('clientCpf').value,email:get('clientEmail').value,installationAddress:get('installationAddress').value,
-        attachments,items:[...lines].map(([productId,quantity])=>({productId,quantity}))});
+        attachments,items:[...lines].map(([productId,quantity])=>({productId,quantity,...(productId===selectedModel?saleColors:undefined)}))});
       requestId=undefined;lines.clear();
       location.assign(quoteMode?'/vendas/orcamento/'+record.id:'/vendas');
     } catch (error) {formStatus.textContent=error.message;}
@@ -295,7 +307,15 @@ button:disabled{opacity:.6;cursor:not-allowed}.secondary{background:#dce7ed}
       node('span',quote?'Orçamento':approved?'Aprovada':'Em análise','badge'+(quote?' quote':approved?' approved':'')));
     card.append(head,node('p',(admin?'Vendedor: '+sale.sellerName+' · ':'')+'Enviada em '+date(sale.createdAt)));
     const items=node('ul');
-    for (const item of sale.items) items.append(node('li',item.quantity+' × '+item.name+' · '+money(item.totalCents)));
+    for (const item of sale.items) {
+      const row=node('li',item.quantity+' × '+item.name+' · '+money(item.totalCents));
+      if (item.colors) {
+        const link=node('a','Ver 3D personalizado');
+        link.href='/vendas/3d/'+sale.id+'/'+item.id;
+        row.append(document.createTextNode(' · '),link);
+      }
+      items.append(row);
+    }
     card.append(items,node('strong','Total '+money(sale.totalCents)));
     if (sale.client?.cpf) card.append(node('p','CPF: '+sale.client.cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4')));
     if (sale.client?.email) card.append(node('p','E-mail: '+sale.client.email));

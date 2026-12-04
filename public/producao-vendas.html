@@ -58,7 +58,7 @@ time{color:#d0dfe6}
       row.append(element('span',product.quantity+' × '+product.name));
       if (product.id) {
         const link = element('a','Ver em 3D');
-        link.href = '/emc?'+new URLSearchParams({modelo:product.id});
+        link.href = product.modelUrl || '/emc?'+new URLSearchParams({modelo:product.id});
         link.setAttribute('aria-label','Ver em 3D: '+product.name);
         row.append(link);
       }

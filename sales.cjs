@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {validCpf} = require('./accounts.cjs');
+const palettes = require('./public/model-colors.js');
 const {createSaleDocuments} = require('./sale-documents.cjs');
 const {quotePage} = require('./sale-quote.cjs');
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -154,7 +155,17 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
         fail(400,'Confira os modelos e as quantidades. Cada modelo pode aparecer uma vez.');
       }
       used.add(product.id);
-      return {...product,quantity,totalCents:product.priceCents*quantity};
+      const item={...product,quantity,totalCents:product.priceCents*quantity};
+      if (line.colors !== undefined) {
+        if (current.role!=='admin') fail(403,'Somente o Admin pode salvar cores personalizadas.');
+        const colors=palettes.normalize(line.colors);
+        if (kind!=='sale' || !colors || palettes.productForModel(line.colorModel)!==product.id) {
+          fail(400,'Confira o produto e as cores da venda.');
+        }
+        item.colors=colors;
+        item.colorModel=line.colorModel;
+      }
+      return item;
     });
     let sale, newId;
     try {
@@ -179,7 +190,16 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
     send(res,201,await documents.publicSale(sale));
   }
 
-  return async function salesRequest(req,res,pathname) {
+  async function saleModel(req,saleId,productId) {
+    const current=await accounts.profile(req);
+    if (!current?.canSell && current?.emcRole!=='producao') return null;
+    const sale=(await load()).find(s=>s.id===saleId && s.kind!=='quote');
+    if (!sale) return null;
+    const allowed=current.role==='admin' || (current.emcRole==='producao' ? sale.status==='approved' : sale.sellerId===current.id);
+    return allowed ? sale.items.find(item=>item.id===productId && item.colors) : null;
+  }
+
+  async function salesRequest(req,res,pathname) {
     const approval=pathname.match(/^\/api\/sales\/([a-f0-9-]{36})\/approve$/);
     const upload=pathname.match(/^\/api\/sales\/uploads\/([a-f0-9-]{36})\/([0-5])\/([0-9]|1[0-5])$/);
     const download=pathname.match(/^\/api\/sales\/([a-f0-9-]{36})\/attachments\/([0-5])$/);
@@ -196,7 +216,9 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
         }
         if (pathname==='/api/sales' && req.method==='GET') {
           const sales=(await load()).filter(sale=>sale.kind!=='quote' && sale.status==='approved').reverse()
-            .map(({number,createdAt,items})=>({number,createdAt,items:items.map(({id,name,quantity})=>({id,name,quantity}))}));
+            .map(({id:saleId,number,createdAt,items})=>({number,createdAt,items:items.map(({id,name,quantity,colors})=>({
+              id,name,quantity,modelUrl:colors?'/vendas/3d/'+saleId+'/'+id:undefined
+            }))}));
           send(res,200,{sales});
           return true;
         }
@@ -265,6 +287,7 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
       if (!res.destroyed) send(res,error.status||503,{message:error.status?error.message:'O sistema de vendas está indisponível.'});
     }
     return true;
-  };
+  }
+  return Object.assign(salesRequest,{saleModel});
 }
 module.exports={createSalesHandler,catalogProducts};

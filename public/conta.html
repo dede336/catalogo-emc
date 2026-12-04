@@ -97,6 +97,7 @@ main[data-role="admin"] .account-area img{width:clamp(2.25rem,6vw,3.25rem);heigh
   <a id="spaceLink" class="button account-area" href="/space-jump/checklist"><img src="/assets/space-power-jump-logo.png" alt="">Checklist Space</a>
   <a id="salesLink" class="button" href="/vendas">Vendas</a>
   <a id="inventoryLink" class="button" href="/estoque" hidden>Estoque</a>
+  <a id="colorHistoryLink" class="button" href="/admin/3d-personalizados" hidden>Histórico de 3D</a>
 </nav>
 <section id="inventoryShortcuts" class="stock-shortcuts" aria-labelledby="stockShortcutTitle" hidden>
   <h2 id="stockShortcutTitle">Cadastros do estoque</h2>
@@ -218,7 +219,7 @@ main[data-role="admin"] .account-area img{width:clamp(2.25rem,6vw,3.25rem);heigh
     get('inventoryLink').hidden = get('inventoryShortcuts').hidden = !canManageInventory;
     get('accountRole').hidden = !emcRole;
     get('accountRole').textContent = roleLabels[emcRole] || '';
-    get('administration').hidden = role!=='admin';
+    get('administration').hidden = get('colorHistoryLink').hidden = role!=='admin';
     if (role==='admin') refresh();
   }
 
