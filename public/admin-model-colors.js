@@ -207,7 +207,7 @@
         const raycaster = {ray:new engine.Ray(origin,direction),near:0,far:camera.far,camera};
         const hits = [];
         model.traverseVisible(mesh => {
-          if (mesh.isMesh && !mesh.userData?.emcUvHalo && mesh.layers.test(camera.layers)) mesh.raycast(raycaster,hits);
+          if (mesh.isMesh && mesh.layers.test(camera.layers)) mesh.raycast(raycaster,hits);
         });
         hits.sort((a,b)=>a.distance-b.distance);
         const hit = hits[0];
@@ -224,7 +224,7 @@
       });
       toggle.dataset.editColors = '';
       bar.append(toggle);
-      const releaseUv = palette.uvSwitch(model,bar,enabled=>{
+      const releaseUv = palette.uvSwitch(selectedModel(),model,bar,enabled=>{
         uvEnabled=enabled;
         update(enabled?'Luz UV ativa.':'Luz normal restaurada.');
       });
