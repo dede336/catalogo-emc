@@ -184,10 +184,23 @@ function createSalesHandler({root,accounts,directory=path.join(os.homedir(),'.co
     const upload=pathname.match(/^\/api\/sales\/uploads\/([a-f0-9-]{36})\/([0-5])\/([0-9]|1[0-5])$/);
     const download=pathname.match(/^\/api\/sales\/([a-f0-9-]{36})\/attachments\/([0-5])$/);
     const quote=pathname.match(/^\/vendas\/orcamento\/([a-f0-9-]{36})$/);
-    const page=pathname==='/vendas';
+    const page=['/vendas','/vendas.html','/producao-vendas.html'].includes(pathname);
     if (!page && !quote && pathname!=='/api/sales' && pathname!=='/api/sales/products' && !approval && !upload && !download) return false;
     try {
       const current=await accounts.profile(req);
+      if (current?.emcRole==='producao') {
+        if (page && ['GET','HEAD'].includes(req.method)) {
+          const html=await fs.readFile(path.join(root,'producao-vendas.html'));
+          res.writeHead(200,{...noStore,'Content-Type':'text/html; charset=utf-8'}).end(req.method==='HEAD'?undefined:html);
+          return true;
+        }
+        if (pathname==='/api/sales' && req.method==='GET') {
+          const sales=(await load()).filter(sale=>sale.kind!=='quote' && sale.status==='approved').reverse()
+            .map(({number,createdAt,items})=>({number,createdAt,items:items.map(({id,name,quantity})=>({id,name,quantity}))}));
+          send(res,200,{sales});
+          return true;
+        }
+      }
       if (!current?.canSell) {
         if ((page||quote) && ['GET','HEAD'].includes(req.method)) res.writeHead(303,{...noStore,Location:'/conta'}).end();
         else send(res,current?403:401,{message:'Acesso de Venda ou Admin necessário.'});

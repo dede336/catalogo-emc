@@ -214,7 +214,7 @@ main[data-role="admin"] .account-area img{width:clamp(2.25rem,6vw,3.25rem);heigh
     get('sessionActions').hidden = get('logout').hidden = false;
     get('emcLink').hidden = role==='space';
     get('spaceLink').hidden = role==='emc';
-    get('salesLink').hidden = !canSell;
+    get('salesLink').hidden = !canSell && emcRole!=='producao';
     get('inventoryLink').hidden = get('inventoryShortcuts').hidden = !canManageInventory;
     get('accountRole').hidden = !emcRole;
     get('accountRole').textContent = roleLabels[emcRole] || '';

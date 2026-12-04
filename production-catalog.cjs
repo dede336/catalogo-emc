@@ -36,13 +36,12 @@ function prepareProductionCatalog(html) {
   // Some prices also appear in image descriptions.
   sanitized = sanitized.replace(/R\$\s*\d[\d.]*,\d{2}/g,'')
     .replace(/\sdata-presentation-price-offset="[^"]*"/g,'')
-    .replace(/<a\b[^>]*href="\/vendas"[^>]*>[\s\S]*?<\/a>/g,'')
     .replace('  photo.src = data[id];','  if (data[id]) photo.src = data[id];')
     .replace('img.src=item.presentation;', 'if(item.presentation)img.src=item.presentation;')
     .replace('picture.src ||= picture.dataset.diversosSrc;','if (picture?.dataset.diversosSrc) picture.src ||= picture.dataset.diversosSrc;')
     .replace('  function attach(presentation,modelId) {','  function attach(presentation,modelId) {\n    if (document.documentElement.hasAttribute("data-production-catalog")) return;')
     .replace('<html ', '<html data-production-catalog ')
-    .replace('</head>','<style>.emc-card-price,.ext-presentation,#lotePresentation{display:none!important}</style></head>');
+    .replace('</head>','<style>.emc-card-price,.ext-presentation,#lotePresentation{display:none!important}</style><script src="/production-model.js" defer></script></head>');
   return {body:Buffer.from(sanitized), assets};
 }
 

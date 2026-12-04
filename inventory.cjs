@@ -207,12 +207,6 @@ function registerFinishedProducts(items) {
   return changed;
 }
 
-function visibleItem(item, admin) {
-  if (admin) return item;
-  const {unitPriceCents, catalogPriceCents, ...result} = item;
-  return result;
-}
-
 function allowsPhotos(item) {
   return item.category === 'materia-prima' || item.category === 'semiacabado';
 }
@@ -291,16 +285,15 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
     if (!page && !list && !detail && !photo) return false;
 
     try {
-      const session = await accounts.profile(req);
-      if (!session?.canManageInventory) {
+      const session = accounts.session(req);
+      if (session?.role !== 'admin') {
         if (page && ['GET', 'HEAD'].includes(req.method)) {
           res.writeHead(303, {...noStore, Location: '/conta'}).end();
         } else {
-          send(res, session ? 403 : 401, {error: 'Acesso de Produção ou Admin necessário.'});
+          send(res, session ? 403 : 401, {error: 'Somente o Admin pode acessar o estoque.'});
         }
         return true;
       }
-      const admin = session.role === 'admin';
       const allowed = page ? ['GET', 'HEAD'] : list ? ['GET', 'POST'] :
         photo ? ['GET', 'HEAD', 'PUT', 'DELETE'] : ['GET', 'POST', 'PUT', 'PATCH'];
       if (!allowed.includes(req.method)) {
@@ -339,21 +332,21 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
       }
 
       if (list && req.method === 'GET') {
-        send(res, 200, {items: (await load()).map(item => visibleItem(itemSummary(item), admin)), canEditPrices: admin});
+        send(res, 200, {items: (await load()).map(itemSummary), canEditPrices: true});
       } else if (list) {
         const data = await readData(req);
         const item = await change(items => {
-          const entry = newItem(admin ? data : {...data, unitPrice: undefined}, items);
+          const entry = newItem(data, items);
           if (data.components !== undefined) entry.components = compositionFor(data, entry, items);
           items.push(entry);
           return entry;
         });
-        send(res, 201, {item: visibleItem(itemSummary(item), admin)});
+        send(res, 201, {item: itemSummary(item)});
       } else if (req.method === 'GET') {
         const item = (await load()).find(entry => entry.id === detail[1]);
         if (!item) fail(404, 'Item não encontrado.');
         const photoIds = allowsPhotos(item) ? await photos.list(item.id) : undefined;
-        send(res, 200, {item: visibleItem({...item, ...itemAvailability(item), photos: photoIds}, admin)});
+        send(res, 200, {item: {...item, ...itemAvailability(item), photos: photoIds}});
       } else {
         const data = await readData(req);
         const item = await change(items => {
@@ -362,7 +355,6 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
           if (req.method === 'PUT') {
             entry.components = compositionFor(data, entry, items);
           } else if (req.method === 'PATCH') {
-            if (!admin) fail(403, 'Somente o Admin pode alterar preços.');
             if (typeof data.unitPrice !== 'string') fail(400, 'Informe o preço unitário.');
             entry.unitPriceCents = parseUnitPrice(data.unitPrice);
           } else {
@@ -375,7 +367,7 @@ function createInventoryHandler({root, accounts, directory = path.join(os.homedi
           }
           return entry;
         });
-        send(res, req.method === 'POST' ? 201 : 200, {item: visibleItem({...item, ...itemAvailability(item)}, admin)});
+        send(res, req.method === 'POST' ? 201 : 200, {item: {...item, ...itemAvailability(item)}});
       }
     } catch (error) {
       if (!error.status) console.error('Falha no estoque EMC:', error.message);

@@ -117,7 +117,7 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
     const account = await activeEmcAccount(current.id);
     if (!account) return null;
     const emcRole = emcRoleOf(account);
-    return {...current, emcRole, canSell:emcRole==='venda', canManageInventory:emcRole==='producao'};
+    return {...current, emcRole, canSell:emcRole==='venda', canManageInventory:false};
   }
 
   async function diversosAccess(req) {

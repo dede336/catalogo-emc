@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vendas aprovadas | EMC</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#eef6f8;background:#102331;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0}
+main{width:min(56rem,100%);margin:auto;padding:clamp(1rem,4vw,2rem)}
+h1{margin:1rem 0}
+h2,p{margin:.15rem 0}
+nav,.sale-head,.product{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.65rem}
+a,button{display:inline-flex;align-items:center;justify-content:center;border:1px solid #8093a0;border-radius:.55rem;background:#223f51;color:#f4f9fb;min-height:44px;padding:.45rem .85rem;text-decoration:none;font:inherit;font-weight:650}
+button{cursor:pointer}
+button:disabled{opacity:.55}
+a:focus-visible,button:focus-visible{outline:2px solid #b5f32a;outline-offset:3px}
+article{background:#263c49;border-radius:.8rem;margin:1rem 0;padding:1rem}
+ul{list-style:none;padding:0;margin:.7rem 0 0}
+.product{padding:.5rem 0;border-top:1px solid #526f7c}
+time{color:#d0dfe6}
+[role="status"]{margin:1rem 0}
+</style>
+</head>
+<body>
+<main>
+  <nav aria-label="Navegação"><a href="/emc">Catálogo EMC</a><a href="/conta">Minha conta</a></nav>
+  <h1>Vendas aprovadas</h1>
+  <button type="button" id="reload">Atualizar vendas</button>
+  <p id="status" role="status">Carregando vendas…</p>
+  <div id="sales"></div>
+</main>
+<script>
+(() => {
+  const date = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo'});
+  const reload = document.getElementById('reload');
+  const status = document.getElementById('status');
+  const container = document.getElementById('sales');
+
+  function element(tag,text,className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function renderSale(sale) {
+    const article = element('article');
+    const header = element('header','','sale-head');
+    const day = element('time',date.format(new Date(sale.createdAt)));
+    day.dateTime = sale.createdAt;
+    header.append(element('h2','Venda nº '+sale.number),day);
+
+    const products = element('ul');
+    for (const product of sale.items) {
+      const row = element('li','','product');
+      row.append(element('span',product.quantity+' × '+product.name));
+      if (product.id) {
+        const link = element('a','Ver em 3D');
+        link.href = '/emc?'+new URLSearchParams({modelo:product.id});
+        link.setAttribute('aria-label','Ver em 3D: '+product.name);
+        row.append(link);
+      }
+      products.append(row);
+    }
+    article.append(header,products);
+    return article;
+  }
+
+  async function load() {
+    reload.disabled = true;
+    status.textContent = 'Carregando vendas…';
+    try {
+      const response = await fetch('/api/sales',{cache:'no-store'});
+      if (!response.ok) throw Error('Não foi possível carregar as vendas.');
+      const {sales} = await response.json();
+      container.replaceChildren(...sales.map(renderSale));
+      status.textContent = sales.length ? '' : 'Nenhuma venda aprovada.';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      reload.disabled = false;
+    }
+  }
+
+  reload.onclick = load;
+  load();
+})();
+</script>
+</body>
+</html>
