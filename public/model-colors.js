@@ -191,6 +191,7 @@
   function parts(model) {
     const entries = new Map();
     const byMesh = new Map();
+    const surfaces = new Map();
     let index = 0;
     model.traverse(mesh => {
       if (!mesh.isMesh) return;
@@ -198,13 +199,18 @@
       byMesh.set(mesh, meshIndex);
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       materials.forEach((mat, slot) => {
-        if (editable(mesh, mat, model, slot)) entries.set(meshIndex + ':' + slot, {mesh, mat, slot});
+        if (!mat) return;
+        const key = meshIndex + ':' + slot;
+        const part = {mesh, mat, slot};
+        surfaces.set(key, part);
+        if (editable(mesh, mat, model, slot)) entries.set(key, part);
       });
     });
-    return {entries, byMesh};
+    return {entries, byMesh, surfaces};
   }
   const neon = new Set(['lima','laranja','azulClaro','rosa']);
   const glowSamples = new WeakMap();
+  const uvLightLevel = .20;
 
   function neonColor(r,g,b) {
     if (g>=170 && r>=110 && Math.min(r,g)-b>=55 && g>=r*.92) return 'lima';
@@ -239,6 +245,38 @@
     return key ? {textured:true} : null;
   }
 
+  function dimLighting(scene, background) {
+    const lights = [];
+    scene.traverse(object => {
+      if (object.isLight) lights.push({light:object, intensity:0});
+    });
+    const originalBackground = scene.background;
+    const before = scene.onBeforeRender;
+    const after = scene.onAfterRender;
+    let environmentIntensity;
+    scene.background = background;
+    // Scale lights only during each render so the studio sliders keep their normal settings.
+    scene.onBeforeRender = function(...args) {
+      before.apply(this,args);
+      environmentIntensity = scene.environmentIntensity;
+      scene.environmentIntensity *= uvLightLevel;
+      for (const entry of lights) {
+        entry.intensity = entry.light.intensity;
+        entry.light.intensity *= uvLightLevel;
+      }
+    };
+    scene.onAfterRender = function(...args) {
+      scene.environmentIntensity = environmentIntensity;
+      for (const {light,intensity} of lights) light.intensity = intensity;
+      after.apply(this,args);
+    };
+    return () => {
+      scene.background = originalBackground;
+      scene.onBeforeRender = before;
+      scene.onAfterRender = after;
+    };
+  }
+
   function uvSwitch(modelId, model, bar, apply) {
     if (!/^tramp[1-7]$/.test(modelId)) return;
     const engine = window.__emc3d;
@@ -246,7 +284,7 @@
     while (scene && !scene.isScene) scene = scene.parent;
     if (!scene || !engine?.be) return;
     let enabled = false;
-    let original;
+    let restoreLighting;
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.textContent = 'Luz UV';
@@ -254,10 +292,9 @@
     toggle.onclick = () => {
       enabled = !enabled;
       if (enabled) {
-        original=scene.background;
-        scene.background=new engine.be('#292d33');
+        restoreLighting = dimLighting(scene,new engine.be('#13141a'));
       } else {
-        scene.background=original;
+        restoreLighting();
       }
       toggle.setAttribute('aria-pressed',String(enabled));
       toggle.textContent=enabled?'Luz UV ativa':'Luz UV';
@@ -265,13 +302,13 @@
     };
     bar.append(toggle);
     return () => {
-      if (enabled) scene.background=original;
+      if (enabled) restoreLighting();
       toggle.remove();
     };
   }
 
   function preview(model) {
-    const {entries, byMesh} = parts(model);
+    const {entries, byMesh, surfaces} = parts(model);
     const original = new Map();
     const applied = new Map();
     const geometries = new Map();
@@ -296,14 +333,18 @@
       if (state===lastState) return;
       restore();
       lastState=state;
-      const keys = uv ? entries.keys() : Object.keys(palette ?? {});
+      const keys = uv ? surfaces.keys() : Object.keys(palette ?? {});
       for (const key of keys) {
-        const part = entries.get(key);
+        const editable = entries.has(key);
+        const part = uv ? surfaces.get(key) : entries.get(key);
         if (!part) continue;
         const {mesh, mat, slot} = part;
-        const color = Object.hasOwn(colors,palette?.[key]) ? palette[key] : null;
-        const glow = uv ? color ? (neon.has(color) ? {textured:false} : null) : originalGlow(mat) : null;
-        if (!color && !glow) continue;
+        const color = editable && Object.hasOwn(colors,palette?.[key]) ? palette[key] : null;
+        const glow = uv && editable && (color ? (neon.has(color) ? {textured:false} : null) : originalGlow(mat));
+        const dimEmission = uv && !glow && mat.emissiveIntensity > 0 && mat.emissive?.getHex() !== 0;
+        const dimReflection = uv && mat.envMap && Number.isFinite(mat.envMapIntensity);
+        const dimUnlit = uv && mat.isMeshBasicMaterial && mat.color;
+        if (!color && !glow && !dimEmission && !dimReflection && !dimUnlit) continue;
         if (!original.has(mesh)) original.set(mesh, mesh.material);
         const clone = mat.clone();
         if (color) {
@@ -314,9 +355,12 @@
           if (glow.textured) clone.emissive.set('#ffffff');
           else clone.emissive.copy(clone.color);
           clone.emissiveMap = glow.textured ? clone.map : null;
-          clone.emissiveIntensity = .35;
+          clone.emissiveIntensity = .85;
           clone.needsUpdate = true;
         }
+        if (dimEmission) clone.emissiveIntensity *= uvLightLevel;
+        if (dimReflection) clone.envMapIntensity *= uvLightLevel;
+        if (dimUnlit) clone.color.multiplyScalar(glow ? .85 : uvLightLevel);
         if (Array.isArray(mesh.material)) {
           mesh.material = mesh.material.slice();
           mesh.material[slot] = clone;
