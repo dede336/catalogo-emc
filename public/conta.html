@@ -80,7 +80,6 @@ main[data-role="admin"] .account-area img{width:clamp(2.25rem,6vw,3.25rem);heigh
  <div id="accountCredentials" class="form-fields">
   <label><span id="identifierLabel">Usuário ou e-mail</span><input id="identifier" autocomplete="username" autocapitalize="none" maxlength="254" required></label>
   <label id="newEmail" hidden>E-mail<input id="email" type="email" autocomplete="email" maxlength="254"></label>
-  <label id="newRegistration" hidden>Número de registro<input id="registration" maxlength="40"></label>
   <label id="newCargo" hidden>Cargo<input id="cargo" autocomplete="organization-title" maxlength="80" placeholder="Ex.: vendedor, gerente"></label>
   <label>Senha<span class="field"><input id="password" type="password" autocomplete="current-password" maxlength="512" required><button class="secondary" id="showPassword" type="button">Mostrar</button></span></label>
   </div>
@@ -182,8 +181,6 @@ main[data-role="admin"] .account-area img{width:clamp(2.25rem,6vw,3.25rem);heigh
     get('identifierLabel').textContent = register ? 'Usuário' : 'Usuário ou e-mail';
     get('newEmail').hidden = get('newCargo').hidden = !register;
     get('email').required = get('cargo').required = register;
-    get('newRegistration').hidden = !register;
-    get('registration').required = register;
     if (!register) get('cpf').value = '';
     signupStep(false);
     identifier.maxLength = register ? 40 : 254;
@@ -236,7 +233,7 @@ main[data-role="admin"] .account-area img{width:clamp(2.25rem,6vw,3.25rem);heigh
     status.textContent = signup?'Criando conta…':'Entrando…';
     try {
       const reply = await (signup
-        ? api('/api/register',{username:identifier.value,email:get('email').value,cargo:get('cargo').value,fullName:get('fullName').value,registration:get('registration').value,cpf:get('cpf').value,password:field.value,code:code.value})
+        ? api('/api/register',{username:identifier.value,email:get('email').value,cargo:get('cargo').value,fullName:get('fullName').value,cpf:get('cpf').value,password:field.value,code:code.value})
         : api('/api/login',{identifier:identifier.value,password:field.value,code:code.value}));
       if (!reply.response.ok) {
         status.textContent = reply.data.message || 'Não foi possível entrar.';
@@ -343,13 +340,13 @@ main[data-role="admin"] .account-area img{width:clamp(2.25rem,6vw,3.25rem);heigh
         name.textContent = account.fullName || account.username;
         const details = document.createElement('p');
         details.textContent = account.username+' · '+account.email+' · '+account.cargo;
-        const registration = document.createElement('p');
-        registration.textContent = [account.registration && 'Registro '+account.registration,
-          account.cpfEnding && 'CPF ***.***.***-'+account.cpfEnding].filter(Boolean).join(' · ');
+        const cpf = document.createElement('p');
+        cpf.hidden = !account.cpfEnding;
+        cpf.textContent = account.cpfEnding ? 'CPF ***.***.***-'+account.cpfEnding : '';
         const state = document.createElement('p');
         const brand = (value,emcRole) => value==='emc'?'EMC · '+roleLabels[emcRole ?? 'venda']:value==='space'?'Space Power Jump':'';
         state.textContent = account.active?'Ativa · '+brand(account.affiliation,account.emcRole):account.hasCode?'Código gerado · '+brand(account.affiliation,account.emcRole):'Pendente';
-        row.append(name,details,registration,state);
+        row.append(name,details,cpf,state);
         if (account.active && account.affiliation==='emc') {
           const label = document.createElement('label');
           label.textContent = 'Tipo de usuário';

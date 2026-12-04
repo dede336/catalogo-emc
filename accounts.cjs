@@ -191,10 +191,8 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
     const username = normalize(body.username), email = normalize(body.email);
     const cargo = typeof body.cargo === 'string' ? body.cargo.trim() : '';
     const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
-    const registration = typeof body.registration === 'string' ? body.registration.trim() : '';
     const cpf = typeof body.cpf === 'string' ? body.cpf.replace(/[.\s-]/g,'') : '';
     if (!/^\S+(?:\s+\S+)+$/.test(fullName) || fullName.length > 150) throw httpError(400,'Informe o nome completo.');
-    if (!registration || registration.length > 40) throw httpError(400,'Informe o número de registro.');
     if (!validCpf(cpf)) throw httpError(400,'Confira o CPF informado.');
     const secret = body.password;
     if (!usernamePattern.test(username) || username === 'admin') throw httpError(400,'Escolha um usuário com 3 a 40 caracteres, usando letras, números, ponto, hífen ou sublinhado.');
@@ -217,7 +215,7 @@ function createCatalogAccounts({password, directory = path.join(os.homedir(), '.
       const encryptedCpf = await sealCpf(cpf);
       const invitation = invites[index];
       const {affiliation} = invitation;
-      const record = {id:random(16),username,email,cargo,fullName,registration,encryptedCpf,cpfEnding:cpf.slice(-2),salt,hash,affiliation,active:true};
+      const record = {id:random(16),username,email,cargo,fullName,encryptedCpf,cpfEnding:cpf.slice(-2),salt,hash,affiliation,active:true};
       if (affiliation==='emc') record.emcRole = emcRoleOf(invitation);
       accounts.push(record);
       invites.splice(index,1);
