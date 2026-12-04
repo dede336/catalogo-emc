@@ -8,7 +8,7 @@
     if (!engine?.Ray || !palette || !addDimensions) return;
 
     const style = document.createElement('style');
-    style.textContent = '.emc-color-panel{position:absolute;top:max(60px,10vh);right:.75rem;z-index:150;max-width:min(21rem,calc(100% - 1.5rem));padding:.85rem;background:#142b3b;color:#f4f9fb;border:1px solid #9cc3d5;border-radius:.7rem;font:16px system-ui}.emc-color-panel[hidden]{display:none!important}.emc-color-panel header{position:static!important;display:flex;justify-content:space-between;align-items:center;gap:.5rem}.emc-color-panel p{margin:.5rem 0}.emc-color-panel .color-options{display:grid;grid-template-columns:repeat(5,1fr);gap:.35rem;margin:.65rem 0}.emc-color-panel button{min-height:44px;padding:.35rem .5rem;border:1px solid #7c9ba8;border-radius:.4rem;background:#244458;color:inherit;font:600 .9rem system-ui;cursor:pointer}.emc-color-panel .color-options button{border:2px solid #a2b7c4}.emc-color-panel button:disabled{opacity:.5;cursor:default}.emc-color-panel .color-actions{display:flex;flex-wrap:wrap;gap:.4rem}';
+    style.textContent = '.emc-color-panel{position:absolute;top:max(60px,10vh);right:.75rem;z-index:150;max-width:min(21rem,calc(100% - 1.5rem));padding:.85rem;background:#142b3b;color:#f4f9fb;border:1px solid #9cc3d5;border-radius:.7rem;font:16px system-ui}.emc-color-panel[hidden]{display:none!important}.emc-color-panel header{position:static!important;display:flex;justify-content:space-between;align-items:center;gap:.5rem}.emc-color-panel p{margin:.5rem 0}.emc-color-panel .color-options{display:grid;grid-template-columns:repeat(5,1fr);gap:.35rem;margin:.65rem 0}.emc-color-panel button{min-height:44px;padding:.35rem .5rem;border:1px solid #7c9ba8;border-radius:.4rem;background:#244458;color:inherit;font:600 .9rem system-ui;cursor:pointer}.emc-color-panel .color-options button{border:2px solid #a2b7c4}.emc-color-panel button:disabled{opacity:.5;cursor:default}.emc-color-panel .color-actions{display:flex;flex-wrap:wrap;gap:.4rem}.emc-color-toggle{display:inline-flex;align-items:center;justify-content:center;gap:.4rem}.emc-color-toggle img{width:24px;height:24px;object-fit:contain;border-radius:.25rem;flex:none}';
     document.head.append(style);
 
     function button(label, action) {
@@ -26,7 +26,13 @@
       if (!palette.productForModel(selectedModel()) || bar.querySelector('[data-edit-colors]')) return;
 
       const canPaint = palette.preview(model);
-      const assignments = {};
+      let assignments = {};
+      const undoStack = [];
+
+      function remember() {
+        undoStack.push({...assignments});
+        if (undoStack.length>100) undoStack.shift();
+      }
       let selected;
       let pointer;
       const panel = document.createElement('aside');
@@ -45,7 +51,8 @@
 
       const close = button('Fechar', () => {
         panel.hidden = true;
-        for (const key of Object.keys(assignments)) delete assignments[key];
+        assignments = {};
+        undoStack.length = 0;
         canPaint.restore();
         selected = undefined;
         toggle.focus();
@@ -54,11 +61,12 @@
 
       const swatches = Object.entries(palette.colors).map(([id,[label,hex]]) => {
         const swatch = button('', () => {
-          if (!selected) return;
+          if (!selected || assignments[selected]===id) return;
           if (!Object.hasOwn(assignments,selected) && Object.keys(assignments).length >= palette.limit) {
             instructions.textContent = 'Limite de peças selecionadas atingido.';
             return;
           }
+          remember();
           assignments[selected] = id;
           update('Cor aplicada à peça: ' + label + '.');
         });
@@ -70,12 +78,20 @@
       });
       options.append(...swatches);
 
+      const undo = button('↶ Desfazer', () => {
+        if (!undoStack.length) return;
+        assignments = undoStack.pop();
+        update('Última alteração desfeita.');
+      });
+      undo.title = 'Desfazer a última alteração de cor';
       const resetPiece = button('Cor original da peça', () => {
+        remember();
         delete assignments[selected];
         update('Peça voltou à cor original.');
       });
       const resetAll = button('Clássico', () => {
-        for (const key of Object.keys(assignments)) delete assignments[key];
+        remember();
+        assignments = {};
         update('Cores originais restauradas.');
       });
       const share = button('Link por 3 dias', async () => {
@@ -101,7 +117,7 @@
         location.assign('/vendas?' + new URLSearchParams({modo:'venda',modelo:palette.productForModel(modelId),
           modeloCor:modelId,cores:JSON.stringify(assignments)}));
       });
-      actions.append(resetPiece,resetAll,share,sale);
+      actions.append(undo,resetPiece,resetAll,share,sale);
 
       const output = document.createElement('div');
       output.hidden = true;
@@ -121,6 +137,7 @@
         canPaint.apply(assignments);
         const hasColors = Boolean(Object.keys(assignments).length);
         for (const swatch of swatches) swatch.disabled = !selected;
+        undo.disabled = !undoStack.length;
         resetPiece.disabled = !Object.hasOwn(assignments,selected);
         resetAll.disabled = share.disabled = sale.disabled = !hasColors;
         instructions.textContent = message;
@@ -159,6 +176,12 @@
         update(canPaint.entries.size ? 'Toque em uma peça colorida do brinquedo.' : 'Este modelo não tem peças coloridas editáveis.');
       });
       toggle.dataset.editColors = '';
+      toggle.classList.add('emc-color-toggle');
+      const icon = document.createElement('img');
+      icon.src = '/assets/icone-editar-cores.png';
+      icon.alt = '';
+      icon.width = icon.height = 24;
+      toggle.prepend(icon);
       bar.append(toggle);
       container.append(panel);
       container.addEventListener('pointerdown',down);
