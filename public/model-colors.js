@@ -181,6 +181,72 @@
     });
     return {entries, byMesh};
   }
+  const neon = new Set(['lima','laranja','azulClaro','rosa']);
+  const glowSamples = new WeakMap();
+
+  function neonColor(r,g,b) {
+    if (g>=170 && r>=110 && Math.min(r,g)-b>=55 && g>=r*.92) return 'lima';
+    if (r>=210 && g>=80 && g<=175 && r-g>=50 && b<=80) return 'laranja';
+    if (b>=180 && g>=120 && Math.min(g,b)-r>=50) return 'azulClaro';
+    if (r>=180 && b>=90 && Math.min(r,b)-g>=60) return 'rosa';
+    return null;
+  }
+
+  function originalGlow(material) {
+    const hex = material.color.getHex?.();
+    if (Number.isInteger(hex)) {
+      const key = neonColor(hex >> 16, (hex >> 8) & 255, hex & 255);
+      if (key) return {key, textured:false};
+    }
+    const image = material.map?.image;
+    if (!image || typeof image !== 'object') return null;
+    if (!glowSamples.has(image)) {
+      const data = pixels(image,24)?.data.data ?? [];
+      const counts = new Map();
+      let total = 0;
+      for (let i=0;i<data.length;i+=4) {
+        if (data[i+3]<80) continue;
+        total++;
+        const key=neonColor(data[i],data[i+1],data[i+2]);
+        if (key) counts.set(key,(counts.get(key)??0)+1);
+      }
+      const key = [...counts].find(([,count])=>count>=total*.65)?.[0] ?? null;
+      glowSamples.set(image,key);
+    }
+    const key=glowSamples.get(image);
+    return key ? {key,textured:true} : null;
+  }
+
+  function uvSwitch(model, bar, apply) {
+    const engine = window.__emc3d;
+    let scene = model.parent;
+    while (scene && !scene.isScene) scene = scene.parent;
+    if (!scene || !engine?.be) return;
+    let enabled = false;
+    let original;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.textContent = 'Luz UV';
+    toggle.setAttribute('aria-pressed','false');
+    toggle.onclick = () => {
+      enabled = !enabled;
+      if (enabled) {
+        original=scene.background;
+        scene.background=new engine.be('#292d33');
+      } else {
+        scene.background=original;
+      }
+      toggle.setAttribute('aria-pressed',String(enabled));
+      toggle.textContent=enabled?'Luz UV ativa':'Luz UV';
+      apply(enabled);
+    };
+    bar.append(toggle);
+    return () => {
+      if (enabled) scene.background=original;
+      toggle.remove();
+    };
+  }
+
   function preview(model) {
     const {entries, byMesh} = parts(model);
     const original = new Map();
@@ -200,21 +266,32 @@
       original.clear();
       applied.clear();
     }
-    function apply(palette, paletteVersion = version) {
+    function apply(palette, paletteVersion = version, uv = false) {
       restore();
-      for (const [key, color] of Object.entries(palette ?? {})) {
+      const keys = uv ? entries.keys() : Object.keys(palette ?? {});
+      for (const key of keys) {
         const part = entries.get(key);
-        if (!part || !Object.hasOwn(colors, color)) continue;
+        if (!part) continue;
         const {mesh, mat, slot} = part;
+        const color = Object.hasOwn(colors,palette?.[key]) ? palette[key] : null;
+        const glow = uv ? color ? (neon.has(color) ? {key:color,textured:false} : null) : originalGlow(mat) : null;
+        if (!color && !glow) continue;
         if (!original.has(mesh)) original.set(mesh, mesh.material);
         const clone = mat.clone();
-        clone.color.set(colorAt(color,paletteVersion)[1]);
+        if (color) clone.color.set(colorAt(color,paletteVersion)[1]);
+        if (glow && clone.emissive) {
+          const tint = colorAt(glow.key,paletteVersion)[1];
+          clone.emissive.set(glow.textured ? '#ffffff' : tint);
+          clone.emissiveMap = glow.textured ? clone.map : null;
+          clone.emissiveIntensity = 1.2;
+          clone.needsUpdate = true;
+        }
         if (Array.isArray(mesh.material)) {
           mesh.material = mesh.material.slice();
           mesh.material[slot] = clone;
         } else mesh.material = clone;
         applied.set(key, clone);
-        if (paletteVersion!==1 && color!=='cinza' && coloredTexture(mat.map)) {
+        if (color && paletteVersion!==1 && color!=='cinza' && coloredTexture(mat.map)) {
           const texture=neutralTexture(mat.map);
           if (texture) {
             clone.map=texture;
@@ -247,5 +324,5 @@
     }
     return {entries, byMesh, apply, restore};
   }
-  return {colors, colorAt, version, carpetUrl, limit, normalize, productForModel, preview};
+  return {colors, colorAt, version, carpetUrl, limit, normalize, productForModel, preview, uvSwitch};
 });

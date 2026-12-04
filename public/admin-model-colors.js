@@ -35,6 +35,7 @@
       }
       let selected;
       let pointer;
+      let uvEnabled = false;
       const panel = document.createElement('aside');
       panel.className = 'emc-color-panel';
       panel.hidden = true;
@@ -53,7 +54,7 @@
         panel.hidden = true;
         assignments = {};
         undoStack.length = 0;
-        canPaint.restore();
+        canPaint.apply(assignments,undefined,uvEnabled);
         selected = undefined;
         toggle.focus();
       });
@@ -134,7 +135,7 @@
       panel.append(header,instructions,options,actions,output);
 
       function update(message) {
-        canPaint.apply(assignments);
+        canPaint.apply(assignments,undefined,uvEnabled);
         const hasColors = Boolean(Object.keys(assignments).length);
         for (const swatch of swatches) swatch.disabled = !selected;
         undo.disabled = !undoStack.length;
@@ -183,11 +184,16 @@
       icon.width = icon.height = 24;
       toggle.prepend(icon);
       bar.append(toggle);
+      const releaseUv = palette.uvSwitch(model,bar,enabled=>{
+        uvEnabled=enabled;
+        update(enabled?'Luz UV ativa.':'Luz normal restaurada.');
+      });
       container.append(panel);
       container.addEventListener('pointerdown',down);
       container.addEventListener('pointerup',up);
 
       return () => {
+        releaseUv?.();
         canPaint.restore();
         panel.remove();
         toggle.remove();
