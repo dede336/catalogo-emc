@@ -171,7 +171,7 @@
     const byMesh = new Map();
     let index = 0;
     model.traverse(mesh => {
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh || mesh.userData?.emcUvHalo) return;
       const meshIndex = index++;
       byMesh.set(mesh, meshIndex);
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -247,13 +247,82 @@
     };
   }
 
+  function addHalo(mesh, slot, tint) {
+    const engine = typeof window==='undefined' ? null : window.__emc3d;
+    if (!engine?.HaloShader || !mesh.geometry?.getAttribute('normal')) return [];
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const center = mesh.geometry.boundingBox.getCenter(new engine.L());
+    const shared = Array.isArray(mesh.material);
+    const hidden = shared ? new engine.dn({visible:false}) : null;
+    const vertexShader = [
+      'uniform vec3 center;',
+      'uniform vec2 viewport;',
+      'uniform float radius;',
+      'varying float rim;',
+      'void main(){',
+      '  vec4 positionInView=modelViewMatrix*vec4(position,1.0);',
+      '  vec4 clip=projectionMatrix*positionInView;',
+      '  vec4 middle=projectionMatrix*modelViewMatrix*vec4(center,1.0);',
+      '  vec3 facing=normalize(normalMatrix*normal);',
+      '  vec2 radial=(clip.xy/clip.w-middle.xy/middle.w)*viewport;',
+      '  vec2 edge=length(facing.xy)>0.12 ? facing.xy : radial;',
+      '  vec2 direction=edge/max(length(edge),0.001);',
+      '  clip.xy+=direction*radius*2.0*clip.w/viewport;',
+      '  rim=1.0-abs(facing.z);',
+      '  gl_Position=clip;',
+      '}',
+    ].join('\n');
+    const fragmentShader = [
+      'uniform vec3 tint;',
+      'uniform float opacity;',
+      'varying float rim;',
+      'void main(){',
+      '  gl_FragColor=vec4(tint,opacity*(0.45+0.55*rim));',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n');
+
+    const layers = [[4,.34],[10,.18],[18,.08],[27,.033]];
+    const halos = layers.map(([radius,opacity])=>{
+      const uniforms = {
+        center:{value:center},viewport:{value:{x:1,y:1}},radius:{value:radius},
+        opacity:{value:opacity},tint:{value:new engine.be(tint)},
+      };
+      // Three's AdditiveBlending and DoubleSide keep the halo independent of the model surface.
+      const material = new engine.HaloShader({uniforms,vertexShader,fragmentShader,transparent:true,
+        blending:2,side:2,forceSinglePass:true,depthWrite:false,toneMapped:false});
+      const materials=shared ? mesh.material.map((_,index)=>index===slot?material:hidden) : material;
+      const halo=new engine.ot(mesh.geometry,materials);
+      halo.userData.emcUvHalo=true;
+      halo.raycast=()=>{};
+      halo.frustumCulled=false;
+      halo.renderOrder=mesh.renderOrder+1;
+      halo.onBeforeRender=renderer=>{
+        const canvas=renderer.domElement;
+        uniforms.viewport.value.x=Math.max(1,canvas.clientWidth);
+        uniforms.viewport.value.y=Math.max(1,canvas.clientHeight);
+      };
+      mesh.add(halo);
+      return {halo,material};
+    });
+    const dispose=()=>{
+      for (const {halo,material} of halos) { halo.removeFromParent();material.dispose(); }
+      hidden?.dispose();
+    };
+    return [dispose];
+  }
+
   function preview(model) {
     const {entries, byMesh} = parts(model);
     const original = new Map();
     const applied = new Map();
     const geometries = new Map();
     const textures = new Set();
+    const halos = [];
+    let lastState;
     function restore() {
+      lastState = undefined;
+      for (const dispose of halos.splice(0)) dispose();
       for (const [mesh, geometry] of geometries) {
         mesh.geometry.dispose();
         mesh.geometry = geometry;
@@ -267,7 +336,10 @@
       applied.clear();
     }
     function apply(palette, paletteVersion = version, uv = false) {
+      const state=JSON.stringify([palette ?? {},paletteVersion,uv]);
+      if (state===lastState) return;
       restore();
+      lastState=state;
       const keys = uv ? entries.keys() : Object.keys(palette ?? {});
       for (const key of keys) {
         const part = entries.get(key);
@@ -283,7 +355,7 @@
           const tint = colorAt(glow.key,paletteVersion)[1];
           clone.emissive.set(glow.textured ? '#ffffff' : tint);
           clone.emissiveMap = glow.textured ? clone.map : null;
-          clone.emissiveIntensity = 1.2;
+          clone.emissiveIntensity = 1.9;
           clone.needsUpdate = true;
         }
         if (Array.isArray(mesh.material)) {
@@ -291,6 +363,7 @@
           mesh.material[slot] = clone;
         } else mesh.material = clone;
         applied.set(key, clone);
+        if (glow) halos.push(...addHalo(mesh,slot,colorAt(glow.key,paletteVersion)[1]));
         if (color && paletteVersion!==1 && color!=='cinza' && coloredTexture(mat.map)) {
           const texture=neutralTexture(mat.map);
           if (texture) {

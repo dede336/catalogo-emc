@@ -8,7 +8,7 @@
     if (!engine?.Ray || !palette || !addDimensions) return;
 
     const style = document.createElement('style');
-    style.textContent = '.emc-color-panel{position:absolute;top:max(60px,10vh);right:.75rem;z-index:150;max-width:min(21rem,calc(100% - 1.5rem));padding:.85rem;background:#142b3b;color:#f4f9fb;border:1px solid #9cc3d5;border-radius:.7rem;font:16px system-ui}.emc-color-panel[hidden]{display:none!important}.emc-color-panel header{position:static!important;display:flex;justify-content:space-between;align-items:center;gap:.5rem}.emc-color-panel p{margin:.5rem 0}.emc-color-panel .color-options{display:grid;grid-template-columns:repeat(5,1fr);gap:.35rem;margin:.65rem 0}.emc-color-panel button{min-height:44px;padding:.35rem .5rem;border:1px solid #7c9ba8;border-radius:.4rem;background:#244458;color:inherit;font:600 .9rem system-ui;cursor:pointer}.emc-color-panel .color-options button{border:2px solid #a2b7c4}.emc-color-panel button:disabled{opacity:.5;cursor:default}.emc-color-panel .color-actions{display:flex;flex-wrap:wrap;gap:.4rem}.emc-color-toggle{display:inline-flex;align-items:center;justify-content:center;gap:.4rem}.emc-color-toggle img{width:24px;height:24px;object-fit:contain;border-radius:.25rem;flex:none}';
+    style.textContent = '.emc-color-panel{position:absolute;top:max(60px,10vh);right:.75rem;z-index:150;max-width:min(21rem,calc(100% - 1.5rem));padding:.85rem;background:#142b3b;color:#f4f9fb;border:1px solid #9cc3d5;border-radius:.7rem;font:16px system-ui}.emc-color-panel[hidden]{display:none!important}.emc-color-panel header{position:static!important;display:flex;justify-content:space-between;align-items:center;gap:.5rem}.emc-color-panel p{margin:.5rem 0}.emc-color-panel .color-options{display:grid;grid-template-columns:repeat(5,1fr);gap:.35rem;margin:.65rem 0}.emc-color-panel button{min-height:44px;padding:.35rem .5rem;border:1px solid #7c9ba8;border-radius:.4rem;background:#244458;color:inherit;font:600 .9rem system-ui;cursor:pointer}.emc-color-panel .color-options button{border:2px solid #a2b7c4}.emc-color-panel button:disabled{opacity:.5;cursor:default}.emc-color-panel .color-actions{display:flex;flex-wrap:wrap;gap:.4rem}.emc-color-heading{display:flex;align-items:center;gap:.55rem}.emc-color-heading canvas{width:34px;height:34px;flex:none}';
     document.head.append(style);
 
     function button(label, action) {
@@ -17,6 +17,49 @@
       el.textContent = label;
       el.onclick = action;
       return el;
+    }
+
+    let iconPixels;
+    function headerIcon() {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 96;
+      canvas.setAttribute('aria-hidden','true');
+      iconPixels ??= new Promise(resolve=>{
+        const image = new Image();
+        image.onload=()=>{
+          try {
+            const context=canvas.getContext('2d',{willReadFrequently:true});
+            const size=canvas.width;
+            context.drawImage(image,0,0,size,size);
+            const frame=context.getImageData(0,0,size,size),data=frame.data,visited=new Uint8Array(size*size);
+            const queue=[];
+            function add(index) {
+              if (visited[index]) return;
+              visited[index]=1;
+              const i=index*4;
+              const hi=Math.max(data[i],data[i+1],data[i+2]),lo=Math.min(data[i],data[i+1],data[i+2]);
+              if (data[i+3] && (lo<223 || hi-lo>22)) return;
+              data[i+3]=0;
+              queue.push(index);
+            }
+            for(let i=0;i<size;i++){
+              add(i);add(size*(size-1)+i);add(size*i);add(size*i+size-1);
+            }
+            for(let p=0;p<queue.length;p++){
+              const index=queue[p],x=index%size;
+              if(x>0)add(index-1);
+              if(x<size-1)add(index+1);
+              if(index>=size)add(index-size);
+              if(index<size*(size-1))add(index+size);
+            }
+            resolve(frame);
+          } catch {resolve(null);}
+        };
+        image.onerror=()=>resolve(null);
+        image.src='/assets/icone-editar-cores.png';
+      });
+      iconPixels.then(frame=>{if(frame)canvas.getContext('2d').putImageData(frame,0,0);});
+      return canvas;
     }
 
     function editor(n, model, camera, container, bar) {
@@ -58,7 +101,10 @@
         selected = undefined;
         toggle.focus();
       });
-      header.append(heading,close);
+      const headingGroup = document.createElement('div');
+      headingGroup.className = 'emc-color-heading';
+      headingGroup.append(headerIcon(),heading);
+      header.append(headingGroup,close);
 
       const swatches = Object.entries(palette.colors).map(([id,[label,hex]]) => {
         const swatch = button('', () => {
@@ -161,7 +207,7 @@
         const raycaster = {ray:new engine.Ray(origin,direction),near:0,far:camera.far,camera};
         const hits = [];
         model.traverseVisible(mesh => {
-          if (mesh.isMesh && mesh.layers.test(camera.layers)) mesh.raycast(raycaster,hits);
+          if (mesh.isMesh && !mesh.userData?.emcUvHalo && mesh.layers.test(camera.layers)) mesh.raycast(raycaster,hits);
         });
         hits.sort((a,b)=>a.distance-b.distance);
         const hit = hits[0];
@@ -177,12 +223,6 @@
         update(canPaint.entries.size ? 'Toque em uma peça colorida do brinquedo.' : 'Este modelo não tem peças coloridas editáveis.');
       });
       toggle.dataset.editColors = '';
-      toggle.classList.add('emc-color-toggle');
-      const icon = document.createElement('img');
-      icon.src = '/assets/icone-editar-cores.png';
-      icon.alt = '';
-      icon.width = icon.height = 24;
-      toggle.prepend(icon);
       bar.append(toggle);
       const releaseUv = palette.uvSwitch(model,bar,enabled=>{
         uvEnabled=enabled;
