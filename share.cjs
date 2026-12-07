@@ -141,7 +141,16 @@ function sharedPage(html, model, expires, source, {colors, custom=false, palette
   const libraryCode = library.slice(0,libraryEnd+1)+'})();';
   const dimensions = scripts.find(s=>s.includes('window.emcAddDimensions=(num,object'));
   const start = scripts.find(s=>s.includes('function standaloneStart('));
-  const viewer = start.slice(start.indexOf('async function standaloneStart('),start.indexOf('\nfunction showShareLink('));
+  let viewer = start.slice(start.indexOf('async function standaloneStart('),start.indexOf('\nfunction showShareLink('));
+  if (babyModels.has(model)) {
+    // Match the Diversos catalog studio defaults, rather than the generic share lighting.
+    viewer = viewer.replace('0x96a0ac,1.1','0x96a0ac,0.22')
+      .replace('0xfff7e7,2','0xfff7e7,0.38')
+      .replace('scene.environmentIntensity=1.15','scene.environmentIntensity=0.2065')
+      .replace('light.position.set(max*1.6,max*2.2,max*1.4);light.castShadow=true','light.position.set(5,8,4);light.castShadow=false')
+      .replace('camera.position.set(max*1.25,max*.9,max*1.7)','camera.position.set(max*1.1,max*.8,max*1.3)')
+      .replace('const camera=new T.mt', `const seen=new Set();model.traverse(o=>{if(!o.isMesh)return;for(const mat of [o.material].flat()){if(!mat?.color||seen.has(mat))continue;seen.add(mat);const h=mat.color.getHSL({});if(h.s<.2)continue;const hue=h.h*360;const factor=hue>=45&&hue<75?.71:hue>=165&&hue<255?.68:1;mat.color.setHSL(h.h,h.s,Math.min(1,h.l*factor));}});const camera=new T.mt`);
+  }
   const trampoline = model.startsWith('tramp');
   const adjustments = trampoline ? scripts.find(s=>s.includes('window.emcTrampolineMetal = function')) : '';
   const gray = trampoline ? adjustments.match(/window\.emcLightenTrampolineGray = [\s\S]*?\n\};/)[0] : '';
