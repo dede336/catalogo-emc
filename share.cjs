@@ -315,7 +315,8 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
         if (!record) return message(res,404,'Link inválido.');
         return message(res,200,JSON.stringify({classic:Boolean(record.resetAt)}),'application/json');
       }
-      if (!custom && !await canOpenModel(req,model)) return message(res,403,'Entre com uma conta autorizada para abrir este brinquedo.');
+      // The signed, unexpired share grants access to this model only.
+      // Account permissions are enforced when issuing the link, not when redeeming it.
       if (!custom && !babyModels.has(model) && !model.startsWith('ext')) {
         const bindingPath = path.join(bindings,expires+'.'+nonce);
         const binding = await readBinding(bindingPath);
