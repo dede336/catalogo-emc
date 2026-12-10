@@ -4197,7 +4197,8 @@ async function standaloneStart(number, lightenGray, addMetalReflections, sharedM
  }
  if(!host.isConnected)return;
  const colorTools=window.emcModelColors;
- const palettePreview=colorTools?.productForModel(String(number)) ? colorTools.preview(model) : null;
+ const uvModel=loadOptions.uvModel ?? number;
+ const palettePreview=colorTools && (loadOptions.uvModel || colorTools.productForModel(String(number))) ? colorTools.preview(model) : null;
  palettePreview?.apply(loadOptions.colors,loadOptions.paletteVersion);
  const renderer=new T.ra({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.toneMapping=0;renderer.toneMappingExposure=1;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.ao;host.prepend(renderer.domElement);
  const scene=new T.yi();scene.background=new T.be(0xe8edf2);scene.add(new T.er(0xffffff,0x96a0ac,1.1));const light=new T.Ei(0xfff7e7,2);scene.add(light);
@@ -4206,7 +4207,7 @@ async function standaloneStart(number, lightenGray, addMetalReflections, sharedM
  const box=new T.qt().setFromObject(model),size=new T.L,center=new T.L;box.getSize(size);box.getCenter(center);model.position.sub(center);scene.add(model);const max=Math.max(size.x,size.y,size.z);light.position.set(max*1.6,max*2.2,max*1.4);light.castShadow=true;light.shadow.mapSize.set(1024,1024);Object.assign(light.shadow.camera,{left:-max,right:max,top:max,bottom:-max,near:Math.max(.01,max*.01),far:max*8});light.shadow.normalBias=max*.001;model.traverse(o=>{if(!o.isMesh)return;const mats=Array.isArray(o.material)?o.material:[o.material];o.castShadow=mats.every(m=>m&&!m.transparent);o.receiveShadow=true});
  const camera=new T.mt(45,1,max/1000,max*100);camera.position.set(max*1.25,max*.9,max*1.7);const controls=new T.ha(camera,renderer.domElement);controls.enableDamping=true;controls.target.set(0,0,0);controls.update();const start=camera.position.clone();
  window.emcAddDimensions(number,model,camera,host,bar,dimensions);const cota=bar.querySelector('[data-cotas]');if(cota)cota.click();
- if(palettePreview)colorTools.uvSwitch(number,model,bar,enabled=>palettePreview.apply(loadOptions.colors,loadOptions.paletteVersion,enabled));
+ if(palettePreview)colorTools.uvSwitch(uvModel,model,bar,enabled=>palettePreview.apply(loadOptions.colors,loadOptions.paletteVersion,enabled));
  function resize(){if(host.clientWidth&&host.clientHeight){camera.aspect=host.clientWidth/host.clientHeight;camera.updateProjectionMatrix();renderer.setSize(host.clientWidth,host.clientHeight)}}new ResizeObserver(resize).observe(host);resize();notice.textContent='Arraste para girar • Use os dedos para aproximar';renderer.setAnimationLoop(()=>{if(!host.isConnected){renderer.setAnimationLoop(null);renderer.dispose();return}controls.update();renderer.render(scene,camera)});
  }).catch(()=>{notice.textContent='Não foi possível abrir o modelo 3D neste aparelho.'})}catch(e){notice.textContent='Não foi possível abrir o modelo 3D neste aparelho.'}
 }
@@ -5801,7 +5802,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   get('babyViewerRight').onclick = () => rotateBaby(-1);
   share.onclick = () => {
     if (!active || viewer.hidden) return;
-    const model = active.id === vilaId ? babyVariants[babySelected].share : 'ext' + active.id;
+    const model = active.id === vilaId ? babyVariants[babySelected].share : active.id === lagaresId ? 'lagares' : 'ext' + active.id;
     return window.emcShareModel(model, share);
   };
   for (const button of babyVariantButtons) {
@@ -5869,7 +5870,6 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
       viewer.toggleAttribute('data-baby', baby);
       back.textContent = lagares ? '← Voltar aos modelos' : baby ? 'Ver apresentação' : 'Apresentação';
       catalogs.hidden = lagares;
-      share.hidden = lagares;
       catalogs.textContent = baby ? 'Catálogos' : 'Catálogo';
       toolbar.prepend(...(baby ? [catalogs, back] : [back, catalogs]));
       syncExpand();

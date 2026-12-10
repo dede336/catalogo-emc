@@ -9,7 +9,7 @@ const products = new Map([
   ['projeto-lagares', {
     label: 'Projeto Lagares',
     assetsPrefix: '/assets/diversos/lagares-',
-    shareModels: [],
+    shareModels: ['lagares'],
   }],
 ]);
 

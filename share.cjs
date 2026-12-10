@@ -12,11 +12,12 @@ const deriveKey = promisify(crypto.pbkdf2);
 const unzip = promisify(gunzip);
 const unpackGlb = promisify(brotliDecompress);
 const lifetime = 7 * 24 * 60 * 60;
-const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|ext[0-9]{4})$/;
+const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares|ext[0-9]{4})$/;
 const babyModels = new Map([
   ['playgroundbaby', {title:'Playground Baby • Modelo 1', file:'assets/diversos/playground-baby-tubos-redondos.glb'}],
   ['playgroundbaby2', {title:'Playground Baby • Modelo 2', file:'assets/diversos/playground-baby-sem-rampa-direita.glb'}]
 ]);
+const lagaresModel = {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares'};
 const tokenPattern = /^([a-z0-9]+)\.(\d{10})\.([a-f0-9]{32})(\.c)?\.([a-f0-9]{64})$/;
 const saleViewer = /^\/vendas\/3d\/([a-f0-9-]{36})\/([a-z0-9-]+)(?:\/(modelo\.glb))?$/;
 const resetColors = /^\/api\/admin\/3d-personalizados\/([a-f0-9]{32})\/classico$/;
@@ -89,6 +90,7 @@ async function removeExpiredBindings(directory, now) {
 
 function modelSource(html, model) {
   if (babyModels.has(model)) return babyModels.get(model);
+  if (model === 'lagares') return lagaresModel;
   if (model.startsWith('ext')) {
     const id = model.slice(3);
     const listing = html.match(/<script type="application\/json" id="ext3DModels">([\s\S]*?)<\/script>/)?.[1];
@@ -157,7 +159,7 @@ function sharedPage(html, model, expires, source, {colors, custom=false, palette
   const metal = trampoline ? adjustments.match(/window\.emcTrampolineMetal = [\s\S]*?\n\};/)[0] : '';
   const number = /^\d+$/.test(model) ? Number(model) : model;
   const baby = babyModels.has(model);
-  const title = source.exterior ? 'Área Externa • Modelo '+model.slice(3) : baby ? babyModels.get(model).title : trampoline ? 'Trampolim Modelo '+model.slice(5) : model === 'cama2m' ? 'Cama elástica 2 m' : 'Playground Modelo '+model;
+  const title = source.title ?? (source.exterior ? 'Área Externa • Modelo '+model.slice(3) : trampoline ? 'Trampolim Modelo '+model.slice(5) : model === 'cama2m' ? 'Cama elástica 2 m' : 'Playground Modelo '+model);
   let branding = '';
   if (source.needsBranding) {
     const browser = scripts.find(script=>script.includes('let boardLogo;'));
@@ -165,8 +167,8 @@ function sharedPage(html, model, expires, source, {colors, custom=false, palette
       .replace("'assets/exterior/placa-logo-emc.png'", "location.pathname.replace(/\\/$/,'')+'/placa-logo-emc.png'");
   }
   const modelDimensions = baby ? [2, 1.8, 1.7] : source.dimensions;
-  const extraArgs = source.exterior
-    ? ', '+JSON.stringify(modelDimensions)+", {decoder:route+'/meshopt_decoder.js'"+(source.needsBranding ? ', brandBoard:brandInformationBoard' : '')+'}'
+  const extraArgs = source.exterior || source.decoder
+    ? ', '+JSON.stringify(modelDimensions ?? null)+", {decoder:route+'/meshopt_decoder.js'"+(source.needsBranding ? ', brandBoard:brandInformationBoard' : '')+(source.uvModel ? ', uvModel:'+JSON.stringify(source.uvModel) : '')+'}'
     : ', '+JSON.stringify(baby ? modelDimensions : null)+', {colors:'+JSON.stringify(colors ?? null)+',paletteVersion:'+JSON.stringify(paletteVersion)+'}';
   const call = `const expiresAt=${expires === null ? 'null' : expires*1000};
 const checkClassic=${Boolean(custom && colors)};
@@ -194,7 +196,7 @@ async function openSharedModel(){
  const route=location.pathname.replace(/\\/$/,'');
  const notice=document.getElementById('notice');
  try{
-  if (!${baby || source.exterior || custom || expires === null}) {
+  if (!${baby || source.exterior || source.decoder || custom || expires === null}) {
    const access=await fetch(route+'/vincular',{method:'POST',headers:{'X-EMC-Share':'1'},cache:'no-store'});
    if(!access.ok){notice.textContent=await access.text();return;}
   }
@@ -221,7 +223,7 @@ header{position:absolute;inset:0 0 auto;z-index:2;padding:14px 18px;background:#
 #toolbar button{background:#263c49;color:white;border:0;border-radius:8px;padding:12px 16px;font:600 14px system-ui;white-space:nowrap}
 #notice{position:absolute;z-index:1;inset:auto 12px 70px;text-align:center;pointer-events:none;font-size:14px}</style></head>
 <body><header>${title}</header><main id="stage"></main><p id="notice" role="status">Carregando 3D…</p><div id="toolbar"></div>
-<script src="/model-colors.js?v=revestimentos-2"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
+<script src="/model-colors.js?v=lagares-uv-1"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
 }
 
 function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleModel}) {
@@ -286,7 +288,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
           return message(res,404,'Modelo indisponível.');
         }
         if (!await canOpenModel(req,model)) return message(res,403,'Este brinquedo precisa de liberação do administrador.');
-        if (source.exterior) {
+        if (source.exterior || source.decoder) {
           const asset = await locateAsset(path.join(root,source.file)).catch(error => {
             if (error.code !== 'ENOENT') throw error;
             return null;
@@ -305,7 +307,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
       const match = tokenPattern.exec(token);
       const exteriorAsset = action === 'meshopt_decoder.js' || action === 'placa-logo-emc.png';
       if (!match || extra !== undefined || (action && action !== 'modelo.glb' && action !== 'vincular' && action !== 'cores' && !exteriorAsset) ||
-          !modelPattern.test(match[1]) || (exteriorAsset && !match[1].startsWith('ext'))) {
+          !modelPattern.test(match[1]) || (exteriorAsset && !match[1].startsWith('ext') && !(match[1]==='lagares' && action==='meshopt_decoder.js'))) {
         return message(res,404,'Link inválido.');
       }
       const claiming = action === 'vincular';
@@ -326,7 +328,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
       }
       // The signed, unexpired share grants access to this model only.
       // Account permissions are enforced when issuing the link, not when redeeming it.
-      if (!custom && !babyModels.has(model) && !model.startsWith('ext')) {
+      if (!custom && !babyModels.has(model) && model!=='lagares' && !model.startsWith('ext')) {
         const bindingPath = path.join(bindings,expires+'.'+nonce);
         const binding = await readBinding(bindingPath);
         const device = readDevice(req);
