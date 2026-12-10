@@ -18,7 +18,7 @@ const babyModels = new Map([
   ['playgroundbaby2', {title:'Playground Baby • Modelo 2', file:'assets/diversos/playground-baby-sem-rampa-direita.glb'}]
 ]);
 const lagaresModel = {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares'};
-const tokenPattern = /^([a-z0-9]+)\.(\d{10})\.([a-f0-9]{32})(\.c)?\.([a-f0-9]{64})$/;
+const tokenPattern = /^([a-z0-9]+)\.(\d{10})\.([a-f0-9]{32})(\.[cp])?\.([a-f0-9]{64})$/;
 const saleViewer = /^\/vendas\/3d\/([a-f0-9-]{36})\/([a-z0-9-]+)(?:\/(modelo\.glb))?$/;
 const resetColors = /^\/api\/admin\/3d-personalizados\/([a-f0-9]{32})\/classico$/;
 const customLifetime = 3 * 24 * 60 * 60;
@@ -90,7 +90,11 @@ async function removeExpiredBindings(directory, now) {
 
 function modelSource(html, model) {
   if (babyModels.has(model)) return babyModels.get(model);
-  if (model === 'lagares') return lagaresModel;
+  if (model === 'lagares') {
+    const tile = html.match(/<button\b[^>]*\bid="abrirLagares"[^>]*>([\s\S]*?)<\/button>/)?.[1];
+    const price = tile?.match(/<span class="emc-card-price">(R\$ \d{1,3}(?:\.\d{3})*,\d{2})<\/span>/)?.[1];
+    return {...lagaresModel, price};
+  }
   if (model.startsWith('ext')) {
     const id = model.slice(3);
     const listing = html.match(/<script type="application\/json" id="ext3DModels">([\s\S]*?)<\/script>/)?.[1];
@@ -136,7 +140,7 @@ async function readModel(source, root, password) {
   return plain[0] === 31 && plain[1] === 139 ? unzip(plain,{maxOutputLength:100*1024*1024}) : plain;
 }
 
-function sharedPage(html, model, expires, source, {colors, custom=false, paletteVersion=1}={}) {
+function sharedPage(html, model, expires, source, {colors, custom=false, paletteVersion=1, showPrice=false}={}) {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match=>match[1]);
   const library = scripts.find(s=>s.includes('window.__emc3d={'));
   const libraryEnd = library.indexOf(';',library.indexOf('window.__emc3d={'));
@@ -217,16 +221,16 @@ else {
 }`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${title}</title><style>
 *{box-sizing:border-box}body{margin:0;background:#e8edf2;font:16px system-ui,sans-serif;color:#243746}
-header{position:absolute;inset:0 0 auto;z-index:2;padding:14px 18px;background:#152131;color:white;font-weight:700}
+header{position:absolute;inset:0 0 auto;z-index:2;padding:14px 18px;background:#152131;color:white;font-weight:700}header small{display:block;margin-top:4px;color:#bbf122;font-size:16px}
 #stage{position:absolute;inset:0;overflow:hidden}canvas{display:block;touch-action:none}
 #toolbar{position:absolute;z-index:2;display:flex;gap:.45rem;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%)}
 #toolbar button{background:#263c49;color:white;border:0;border-radius:8px;padding:12px 16px;font:600 14px system-ui;white-space:nowrap}
 #notice{position:absolute;z-index:1;inset:auto 12px 70px;text-align:center;pointer-events:none;font-size:14px}</style></head>
-<body><header>${title}</header><main id="stage"></main><p id="notice" role="status">Carregando 3D…</p><div id="toolbar"></div>
+<body><header>${title}${showPrice && source.price ? '<small>'+source.price+'</small>' : ''}</header><main id="stage"></main><p id="notice" role="status">Carregando 3D…</p><div id="toolbar"></div>
 <script src="/model-colors.js?v=lagares-caracol-uv-2"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
 }
 
-function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleModel}) {
+function createShareHandler({root,password,authorized,canOpenModel,canSharePrice,isAdmin,saleModel}) {
   let secret;
   const getSecret = () => secret ??= readShareKey(path.join(path.dirname(root),'.env.share-key'));
   const bindings = path.join(path.dirname(root),'.env.share-bindings');
@@ -279,6 +283,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
         try { request = JSON.parse(body); } catch {}
         const model = request?.model;
         const custom = request?.colors !== undefined;
+        const showPrice = request?.showPrice === true;
         const colors = custom ? palettes.normalize(request.colors) : null;
         if (custom && !isAdmin(req)) return message(res,403,'Somente o Admin pode compartilhar cores personalizadas.');
         if (custom && (!colors || !palettes.productForModel(model))) return message(res,400,'Modelo ou cores inválidas.');
@@ -288,6 +293,8 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
           return message(res,404,'Modelo indisponível.');
         }
         if (!await canOpenModel(req,model)) return message(res,403,'Este brinquedo precisa de liberação do administrador.');
+        if (showPrice && (custom || !source.price)) return message(res,400,'Preço indisponível para este link.');
+        if (showPrice && !await canSharePrice(req)) return message(res,403,'Seu perfil não pode compartilhar preços.');
         if (source.exterior || source.decoder) {
           const asset = await locateAsset(path.join(root,source.file)).catch(error => {
             if (error.code !== 'ENOENT') throw error;
@@ -297,7 +304,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
         }
         const expires = Math.floor(Date.now()/1000)+(custom ? customLifetime : lifetime);
         const nonce = crypto.randomBytes(16).toString('hex');
-        const payload = model+'.'+expires+'.'+nonce+(custom ? '.c' : '');
+        const payload = model+'.'+expires+'.'+nonce+(custom ? '.c' : showPrice ? '.p' : '');
         const token = payload+'.'+signature(await getSecret(),payload);
         const link = '/compartilhado/'+token;
         if (custom) await colorHistory.create({nonce,model,colors,paletteVersion:palettes.version,expires,path:link,createdAt:new Date().toISOString()});
@@ -312,8 +319,9 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
       }
       const claiming = action === 'vincular';
       if (req.method !== (claiming ? 'POST' : 'GET')) return message(res,405,'Método não permitido.');
-      const [,model,expires,nonce,custom,mac] = match;
-      const expected = signature(await getSecret(),model+'.'+expires+'.'+nonce+(custom || ''));
+      const [,model,expires,nonce,option,mac] = match;
+      const custom = option === '.c';
+      const expected = signature(await getSecret(),model+'.'+expires+'.'+nonce+(option || ''));
       if (!crypto.timingSafeEqual(Buffer.from(mac,'hex'),Buffer.from(expected,'hex'))) {
         return message(res,404,'Link inválido.');
       }
@@ -375,7 +383,7 @@ function createShareHandler({root,password,authorized,canOpenModel,isAdmin,saleM
         }
         return message(res,200,modelData,'model/gltf-binary');
       }
-      return message(res,200,sharedPage(html,model,Number(expires),source,{colors:record?.resetAt?null:record?.colors,custom:Boolean(custom),paletteVersion:record?.paletteVersion}),'text/html; charset=utf-8');
+      return message(res,200,sharedPage(html,model,Number(expires),source,{colors:record?.resetAt?null:record?.colors,custom,paletteVersion:record?.paletteVersion,showPrice:option==='.p'}),'text/html; charset=utf-8');
     } catch (error) {
       console.error('Falha ao compartilhar modelo:',error.message);
       return message(res,500,'Não foi possível abrir o compartilhamento.');

@@ -4169,6 +4169,7 @@ bindSearch(search,cards,empty,card=>card.dataset.ext);document.getElementById('c
 .emc-share-dialog p{margin:8px 0 16px}
 .emc-share-dialog label{display:block;margin-bottom:6px}
 .emc-share-dialog input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #8296a3;border-radius:8px;background:#fff;color:#142631;font:inherit}
+.emc-share-dialog .emc-share-price{display:flex;align-items:center;gap:8px;margin:0 0 14px}.emc-share-dialog .emc-share-price input{width:auto;margin:0;accent-color:#bbf122}
 .emc-share-dialog .emc-share-status{min-height:1.35em;margin:8px 0}
 .emc-share-dialog form>div{display:flex;flex-wrap:wrap;gap:8px}
 .emc-share-dialog button{padding:10px 14px;border:0;border-radius:8px;background:#e5edf3;color:#142631;font:700 1rem system-ui,sans-serif;cursor:pointer}
@@ -4211,7 +4212,7 @@ async function standaloneStart(number, lightenGray, addMetalReflections, sharedM
  function resize(){if(host.clientWidth&&host.clientHeight){camera.aspect=host.clientWidth/host.clientHeight;camera.updateProjectionMatrix();renderer.setSize(host.clientWidth,host.clientHeight)}}new ResizeObserver(resize).observe(host);resize();notice.textContent='Arraste para girar • Use os dedos para aproximar';renderer.setAnimationLoop(()=>{if(!host.isConnected){renderer.setAnimationLoop(null);renderer.dispose();return}controls.update();renderer.render(scene,camera)});
  }).catch(()=>{notice.textContent='Não foi possível abrir o modelo 3D neste aparelho.'})}catch(e){notice.textContent='Não foi possível abrir o modelo 3D neste aparelho.'}
 }
-function showShareLink(link) {
+function showShareLink(link, updatePriceLink) {
   const dialog = document.createElement('dialog');
   dialog.className = 'emc-share-dialog';
   dialog.setAttribute('aria-labelledby', 'emc-share-title');
@@ -4219,15 +4220,33 @@ function showShareLink(link) {
     <form method="dialog">
       <h2 id="emc-share-title">Compartilhar 3D</h2>
       <p>O link fica válido por 7 dias.</p>
+      ${updatePriceLink ? '<label class="emc-share-price"><input type="checkbox"> Mostrar preço para o cliente</label>' : ''}
       <label for="emc-share-link">Link do modelo</label>
       <input id="emc-share-link" type="url" readonly autofocus>
       <p class="emc-share-status" role="status"></p>
       <div><button type="button">Copiar link</button><button type="submit">Fechar</button></div>
     </form>`;
-  const input = dialog.querySelector('input');
+  const input = dialog.querySelector('#emc-share-link');
   const copy = dialog.querySelector('button[type="button"]');
   const status = dialog.querySelector('[role="status"]');
   input.value = link;
+  const price = dialog.querySelector('input[type="checkbox"]');
+  price?.addEventListener('change', async () => {
+    const previous = input.value;
+    input.value = '';
+    copy.disabled = price.disabled = true;
+    status.textContent = 'Atualizando link…';
+    try {
+      input.value = await updatePriceLink(price.checked);
+      status.textContent = price.checked ? 'O cliente verá o preço.' : 'O link está sem preço.';
+    } catch {
+      input.value = previous;
+      price.checked = !price.checked;
+      status.textContent = 'Não foi possível atualizar o link. Tente novamente.';
+    } finally {
+      copy.disabled = price.disabled = false;
+    }
+  });
   const selectLink = () => {
     input.focus();
     input.select();
@@ -4235,7 +4254,7 @@ function showShareLink(link) {
   input.addEventListener('click', selectLink);
   copy.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(input.value);
       status.textContent = 'Link copiado.';
     } catch {
       selectLink();
@@ -4250,17 +4269,22 @@ function showShareLink(link) {
   dialog.showModal();
   selectLink();
 }
+async function requestShareLink(model, showPrice = false) {
+  const response = await fetch('/api/share', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({model, showPrice})
+  });
+  if (!response.ok) throw Error('Não foi possível criar o link.');
+  const {path} = await response.json();
+  return new URL(path, location.origin).href;
+}
 async function shareModel(number, button) {
   button.disabled = true;
   try {
-    const response = await fetch('/api/share', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({model:String(number)})
-    });
-    if (!response.ok) throw Error('Não foi possível criar o link.');
-    const {path} = await response.json();
-    showShareLink(new URL(path, location.origin).href);
+    const model = String(number);
+    const canShowPrice = model === 'lagares' && !document.documentElement.hasAttribute('data-production-catalog');
+    showShareLink(await requestShareLink(model), canShowPrice ? showPrice => requestShareLink(model, showPrice) : null);
   } catch {
     alert('Não foi possível criar o link. Entre novamente no catálogo e tente outra vez.');
   } finally {

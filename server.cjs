@@ -44,6 +44,7 @@ async function canOpenDiversos(req,product){
 }
 const sharedRequest=createShareHandler({root,password,authorized,
  isAdmin:req=>accounts.session(req)?.role==='admin',
+ canSharePrice:async req=>Boolean((await accounts.profile(req))?.canSell),
  saleModel:salesRequest.saleModel,
  canOpenModel:(req,model)=>{
   const product=productForModel(model);
