@@ -12,12 +12,15 @@ const deriveKey = promisify(crypto.pbkdf2);
 const unzip = promisify(gunzip);
 const unpackGlb = promisify(brotliDecompress);
 const lifetime = 7 * 24 * 60 * 60;
-const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares|ext[0-9]{4})$/;
+const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares2?|ext[0-9]{4})$/;
 const babyModels = new Map([
   ['playgroundbaby', {title:'Playground Baby • Modelo 1', file:'assets/diversos/playground-baby-tubos-redondos.glb'}],
   ['playgroundbaby2', {title:'Playground Baby • Modelo 2', file:'assets/diversos/playground-baby-sem-rampa-direita.glb'}]
 ]);
-const lagaresModel = {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares'};
+const lagaresModels = new Map([
+  ['lagares', {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares'}],
+  ['lagares2', {title:'Projeto Lagares • Modelo 2', file:'assets/diversos/modelo2-lagares-3d.glb', decoder:true, uvModel:'projeto-lagares-2'}],
+]);
 const tokenPattern = /^([a-z0-9]+)\.(\d{10})\.([a-f0-9]{32})(\.[cp])?\.([a-f0-9]{64})$/;
 const saleViewer = /^\/vendas\/3d\/([a-f0-9-]{36})\/([a-z0-9-]+)(?:\/(modelo\.glb))?$/;
 const resetColors = /^\/api\/admin\/3d-personalizados\/([a-f0-9]{32})\/classico$/;
@@ -93,8 +96,9 @@ function modelSource(html, model) {
   if (model === 'lagares') {
     const tile = html.match(/<button\b[^>]*\bid="abrirLagares"[^>]*>([\s\S]*?)<\/button>/)?.[1];
     const price = tile?.match(/<span class="emc-card-price">(R\$ \d{1,3}(?:\.\d{3})*,\d{2})<\/span>/)?.[1];
-    return {...lagaresModel, price};
+    return {...lagaresModels.get(model), price};
   }
+  if (lagaresModels.has(model)) return lagaresModels.get(model);
   if (model.startsWith('ext')) {
     const id = model.slice(3);
     const listing = html.match(/<script type="application\/json" id="ext3DModels">([\s\S]*?)<\/script>/)?.[1];
@@ -227,7 +231,7 @@ header{position:absolute;inset:0 0 auto;z-index:2;padding:14px 18px;background:#
 #toolbar button{background:#263c49;color:white;border:0;border-radius:8px;padding:12px 16px;font:600 14px system-ui;white-space:nowrap}
 #notice{position:absolute;z-index:1;inset:auto 12px 70px;text-align:center;pointer-events:none;font-size:14px}</style></head>
 <body><header>${title}${showPrice && source.price ? '<small>'+source.price+'</small>' : ''}</header><main id="stage"></main><p id="notice" role="status">Carregando 3D…</p><div id="toolbar"></div>
-<script src="/model-colors.js?v=lagares-caracol-uv-2"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
+<script src="/model-colors.js?v=lagares-modelo-2-uv-3"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
 }
 
 function createShareHandler({root,password,authorized,canOpenModel,canSharePrice,isAdmin,saleModel}) {
@@ -314,7 +318,7 @@ function createShareHandler({root,password,authorized,canOpenModel,canSharePrice
       const match = tokenPattern.exec(token);
       const exteriorAsset = action === 'meshopt_decoder.js' || action === 'placa-logo-emc.png';
       if (!match || extra !== undefined || (action && action !== 'modelo.glb' && action !== 'vincular' && action !== 'cores' && !exteriorAsset) ||
-          !modelPattern.test(match[1]) || (exteriorAsset && !match[1].startsWith('ext') && !(match[1]==='lagares' && action==='meshopt_decoder.js'))) {
+          !modelPattern.test(match[1]) || (exteriorAsset && !match[1].startsWith('ext') && !(lagaresModels.has(match[1]) && action==='meshopt_decoder.js'))) {
         return message(res,404,'Link inválido.');
       }
       const claiming = action === 'vincular';
@@ -336,7 +340,7 @@ function createShareHandler({root,password,authorized,canOpenModel,canSharePrice
       }
       // The signed, unexpired share grants access to this model only.
       // Account permissions are enforced when issuing the link, not when redeeming it.
-      if (!custom && !babyModels.has(model) && model!=='lagares' && !model.startsWith('ext')) {
+      if (!custom && !babyModels.has(model) && !lagaresModels.has(model) && !model.startsWith('ext')) {
         const bindingPath = path.join(bindings,expires+'.'+nonce);
         const binding = await readBinding(bindingPath);
         const device = readDevice(req);

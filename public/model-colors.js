@@ -286,8 +286,10 @@
     };
   }
 
+  const lagaresUvModels = new Set(['projeto-lagares','projeto-lagares-2']);
+
   function uvSwitch(modelId, model, bar, apply) {
-    if (modelId !== 'projeto-lagares' && !/^tramp[1-7]$/.test(modelId)) return;
+    if (!lagaresUvModels.has(modelId) && !/^tramp[1-7]$/.test(modelId)) return;
     const engine = window.__emc3d;
     let scene = model.parent;
     while (scene && !scene.isScene) scene = scene.parent;
@@ -343,7 +345,7 @@
       restore();
       lastState=state;
       const keys = uv ? surfaces.keys() : Object.keys(palette ?? {});
-      const tunnelStart = uv && modelId === 'projeto-lagares' ? performance.now() : null;
+      const tunnelStart = uv && lagaresUvModels.has(modelId) ? performance.now() : null;
       for (const key of keys) {
         const editable = entries.has(key);
         const part = uv ? surfaces.get(key) : entries.get(key);
