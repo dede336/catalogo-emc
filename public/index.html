@@ -5522,7 +5522,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
       if (first) {
         const source = first.querySelector('img[data-emc-src]');
         const preview = document.createElement('img');
-        preview.src = source.dataset.emcSrc;
+        preview.src = first === lagaresButton ? 'assets/diversos/lagares-capa.webp' : source.dataset.emcSrc;
         preview.alt = '';
         get('diversosCover').replaceChildren(preview);
       }
