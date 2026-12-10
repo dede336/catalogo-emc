@@ -316,7 +316,7 @@
     };
   }
 
-  function preview(model) {
+  function preview(model, modelId) {
     const {entries, byMesh, surfaces} = parts(model);
     const original = new Map();
     const applied = new Map();
@@ -343,6 +343,7 @@
       restore();
       lastState=state;
       const keys = uv ? surfaces.keys() : Object.keys(palette ?? {});
+      const tunnelStart = uv && modelId === 'projeto-lagares' ? performance.now() : null;
       for (const key of keys) {
         const editable = entries.has(key);
         const part = uv ? surfaces.get(key) : entries.get(key);
@@ -350,10 +351,13 @@
         const {mesh, mat, slot} = part;
         const color = editable && Object.hasOwn(colors,palette?.[key]) ? palette[key] : null;
         const glow = uv && editable && (color ? (neon.has(color) ? {textured:false} : null) : originalGlow(mat));
-        const dimEmission = uv && !glow && mat.emissiveIntensity > 0 && mat.emissive?.getHex() !== 0;
+        const tunnelColor = tunnelStart !== null && /^toboga(?:\s|$)/i.test(normalizeName(mat.name)) && mat.emissive && mat.color
+          ? mat.color.getHSL({}) : null;
+        const litTunnel = tunnelColor && (color === 'branco' || (!color && tunnelColor.s < .12 && tunnelColor.l > .72));
+        const dimEmission = uv && !glow && !litTunnel && mat.emissiveIntensity > 0 && mat.emissive?.getHex() !== 0;
         const dimReflection = uv && mat.envMap && Number.isFinite(mat.envMapIntensity);
         const dimUnlit = uv && mat.isMeshBasicMaterial && mat.color;
-        if (!color && !glow && !dimEmission && !dimReflection && !dimUnlit) continue;
+        if (!color && !glow && !litTunnel && !dimEmission && !dimReflection && !dimUnlit) continue;
         if (!original.has(mesh)) original.set(mesh, mesh.material);
         const clone = mat.clone();
         if (color) {
@@ -366,6 +370,19 @@
           clone.emissiveMap = glow.textured ? clone.map : null;
           clone.emissiveIntensity = .85;
           clone.needsUpdate = true;
+        }
+        if (litTunnel) {
+          const cycle = [colors.rosa[1], colors.lima[1], '#339dff'].map(hex => clone.emissive.clone().set(hex));
+          clone.emissive.copy(cycle[0]);
+          clone.emissiveMap = null;
+          clone.emissiveIntensity = .55;
+          clone.onBeforeRender = () => {
+            const phase = ((performance.now() - tunnelStart) / 2000) % cycle.length;
+            const step = Math.floor(phase);
+            const fade = Math.max(0, (phase - step - .4) / .6);
+            const mix = fade * fade * (3 - 2 * fade);
+            clone.emissive.copy(cycle[step]).lerp(cycle[(step + 1) % cycle.length], mix);
+          };
         }
         if (dimEmission) clone.emissiveIntensity *= uvLightLevel;
         if (dimReflection) clone.envMapIntensity *= uvLightLevel;
