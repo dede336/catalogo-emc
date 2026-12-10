@@ -6,6 +6,11 @@ const products = new Map([
     assetsPrefix: '/assets/diversos/playground-baby-',
     shareModels: ['playgroundbaby', 'playgroundbaby2'],
   }],
+  ['projeto-lagares', {
+    label: 'Projeto Lagares',
+    assetsPrefix: '/assets/diversos/lagares-',
+    shareModels: [],
+  }],
 ]);
 
 const list = Array.from(products, ([id, {label}]) => ({id, label}));

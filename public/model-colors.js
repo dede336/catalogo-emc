@@ -287,7 +287,7 @@
   }
 
   function uvSwitch(modelId, model, bar, apply) {
-    if (!/^tramp[1-7]$/.test(modelId)) return;
+    if (modelId !== 'projeto-lagares' && !/^tramp[1-7]$/.test(modelId)) return;
     const engine = window.__emc3d;
     let scene = model.parent;
     while (scene && !scene.isScene) scene = scene.parent;
