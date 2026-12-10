@@ -5517,7 +5517,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
         const image = tile.querySelector('img[data-emc-src]');
         if (!tile.hidden && image) image.src = image.dataset.emcSrc;
       }
-      const first = tiles.find(tile=>!tile.hidden);
+      const first = lagaresButton.hidden ? tiles.find(tile=>!tile.hidden) : lagaresButton;
       if (!admin && !first) return;
       if (first) {
         const source = first.querySelector('img[data-emc-src]');
