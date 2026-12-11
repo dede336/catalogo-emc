@@ -141,23 +141,8 @@
         assignments = {};
         update('Cores originais restauradas.');
       });
-      const share = button('Link por 3 dias', async () => {
-        share.disabled = true;
-        try {
-          const response = await fetch('/api/share',{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({model:selectedModel(),colors:assignments})});
-          if (!response.ok) throw Error(await response.text());
-          const {path} = await response.json();
-          link.value = new URL(path,location.origin).href;
-          output.hidden = false;
-          link.focus();
-          link.select();
-          instructions.textContent = 'Link criado. Ele fica salvo no histórico de 3D.';
-        } catch (error) {
-          instructions.textContent = error.message || 'Não foi possível gerar o link.';
-        } finally {
-          share.disabled = !Object.keys(assignments).length;
-        }
+      const share = button('Link por 3 dias', () => {
+        window.emcShowCustomShare(selectedModel(), {...assignments});
       });
       const sale = button('Usar na venda', () => {
         const modelId = selectedModel();
@@ -166,19 +151,7 @@
       });
       actions.append(undo,resetPiece,resetAll,share,sale);
 
-      const output = document.createElement('div');
-      output.hidden = true;
-      const link = document.createElement('input');
-      link.type = 'url';
-      link.readOnly = true;
-      link.style.width = '100%';
-      link.setAttribute('aria-label','Link do 3D personalizado');
-      const copy = button('Copiar link',async () => {
-        try { await navigator.clipboard.writeText(link.value);instructions.textContent = 'Link copiado.'; }
-        catch { link.focus();link.select(); }
-      });
-      output.append(link,copy);
-      panel.append(header,instructions,options,actions,output);
+      panel.append(header,instructions,options,actions);
 
       function update(message) {
         canPaint.apply(assignments,undefined,uvEnabled);
@@ -232,7 +205,6 @@
 
       const toggle = button('Personalizar cores', () => {
         panel.hidden = false;
-        output.hidden = true;
         update(canPaint.entries.size ? 'Toque em uma peça colorida do brinquedo.' : 'Este modelo não tem peças coloridas editáveis.');
       });
       toggle.dataset.editColors = '';
