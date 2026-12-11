@@ -16,6 +16,11 @@ const products = new Map([
     assetsPrefix: '/assets/diversos/modelo2-lagares-',
     shareModels: ['lagares2'],
   }],
+  ['trairas', {
+    label: 'TRAIRAS',
+    assetsPrefix: '/assets/diversos/trairas-',
+    shareModels: ['trairas'],
+  }],
 ]);
 
 const list = Array.from(products, ([id, {label}]) => ({id, label}));

@@ -12,12 +12,13 @@ const deriveKey = promisify(crypto.pbkdf2);
 const unzip = promisify(gunzip);
 const unpackGlb = promisify(brotliDecompress);
 const lifetime = 7 * 24 * 60 * 60;
-const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares2?|ext[0-9]{4})$/;
+const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares2?|trairas|ext[0-9]{4})$/;
 const babyModels = new Map([
   ['playgroundbaby', {title:'Playground Baby • Modelo 1', file:'assets/diversos/playground-baby-tubos-redondos.glb'}],
   ['playgroundbaby2', {title:'Playground Baby • Modelo 2', file:'assets/diversos/playground-baby-sem-rampa-direita.glb'}]
 ]);
 const lagaresModels = new Map([
+  ['trairas', {title:'TRAIRAS', file:'assets/diversos/trairas-3d.glb', decoder:true, uvModel:'trairas'}],
   ['lagares', {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares'}],
   ['lagares2', {title:'Projeto Lagares • Modelo 2', file:'assets/diversos/modelo2-lagares-3d.glb', decoder:true, uvModel:'projeto-lagares-2'}],
 ]);
@@ -231,7 +232,7 @@ header{position:absolute;inset:0 0 auto;z-index:2;padding:14px 18px;background:#
 #toolbar button{background:#263c49;color:white;border:0;border-radius:8px;padding:12px 16px;font:600 14px system-ui;white-space:nowrap}
 #notice{position:absolute;z-index:1;inset:auto 12px 70px;text-align:center;pointer-events:none;font-size:14px}</style></head>
 <body><header>${title}${showPrice && source.price ? '<small>'+source.price+'</small>' : ''}</header><main id="stage"></main><p id="notice" role="status">Carregando 3D…</p><div id="toolbar"></div>
-<script src="/model-colors.js?v=lagares-modelo-2-uv-3"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
+<script src="/model-colors.js?v=diversos-trairas-1"></script><script>${libraryCode}</script><script>${dimensions}</script><script>${gray}\n${metal}\n${branding}\n${viewer}\n${call}</script></body></html>`;
 }
 
 function createShareHandler({root,password,authorized,canOpenModel,canSharePrice,isAdmin,saleModel}) {
