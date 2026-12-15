@@ -63,6 +63,10 @@ body:not(.catalog-auth) #catalogo,body:not(.catalog-auth) #cover{display:none!im
       <span class="visual"><img data-emc-src="assets/diversos/modelo2-lagares-frente.webp" alt="Projeto Lagares • Modelo 2"></span>
       <span class="tiletext"><strong>Projeto Lagares • Modelo 2</strong><small>Ver em 3D →</small></span>
     </button>
+    <button class="tile" id="abrirLagares3" type="button" data-diversos-product="projeto-lagares-3" hidden>
+      <span class="visual"><img data-emc-src="assets/diversos/modelo3-lagares-frente.webp" alt="Projeto Lagares • Modelo 3"></span>
+      <span class="tiletext"><strong>Projeto Lagares • Modelo 3</strong><small>Ver em 3D →</small></span>
+    </button>
     <button class="tile" id="abrirTrairas" type="button" data-diversos-product="trairas" hidden>
       <span class="visual"><img data-emc-src="assets/diversos/trairas-frente.webp" alt="TRAIRAS"></span>
       <span class="tiletext"><strong>TRAIRAS</strong><small>Ver em 3D →</small></span>
@@ -5544,7 +5548,8 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   const vilaId = 'vila-do-sol';
   const lagaresId = 'projeto-lagares';
   const lagares2Id = 'projeto-lagares-2';
-  const lagaresIds = new Set([lagaresId, lagares2Id, 'trairas']);
+  const lagares3Id = 'projeto-lagares-3';
+  const lagaresIds = new Set([lagaresId, lagares2Id, lagares3Id, 'trairas']);
   const babyVariants = {
     1: {path: 'assets/diversos/playground-baby-tubos-redondos.glb', share: 'playgroundbaby'},
     2: {path: 'assets/diversos/playground-baby-sem-rampa-direita.glb', share: 'playgroundbaby2'}
@@ -5555,6 +5560,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   models[lagaresId] = {title: 'Projeto Lagares', path: 'assets/diversos/lagares-modelo.glb', share: 'lagares'};
   models.trairas = {title: 'TRAIRAS', path: 'assets/diversos/trairas-3d.glb', share: 'trairas'};
   models[lagares2Id] = {title: 'Projeto Lagares • Modelo 2', path: 'assets/diversos/modelo2-lagares-3d.glb', share: 'lagares2'};
+  models[lagares3Id] = {title: 'Projeto Lagares • Modelo 3', path: 'assets/diversos/modelo3-lagares-3d.glb', share: 'lagares3'};
   const get = id => document.getElementById(id);
   const detail = get('extDetail');
   const open = get('extOpen3D');
@@ -5564,7 +5570,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   const lagaresButton = get('abrirLagares');
   const lagaresStatus = get('lagares3DStatus');
   const diversosTiles = new Map([
-    [vilaId, vilaButton], [lagaresId, lagaresButton], [lagares2Id, get('abrirLagares2')], ['trairas', get('abrirTrairas')]
+    [vilaId, vilaButton], [lagaresId, lagaresButton], [lagares2Id, get('abrirLagares2')], [lagares3Id, get('abrirLagares3')], ['trairas', get('abrirTrairas')]
   ]);
   const viewer = get('extViewer');
   const stage = get('extCanvas');

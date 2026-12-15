@@ -12,7 +12,7 @@ const deriveKey = promisify(crypto.pbkdf2);
 const unzip = promisify(gunzip);
 const unpackGlb = promisify(brotliDecompress);
 const lifetime = 7 * 24 * 60 * 60;
-const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares2?|trairas|ext[0-9]{4})$/;
+const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares[23]?|trairas|ext[0-9]{4})$/;
 const babyModels = new Map([
   ['playgroundbaby', {title:'Playground Baby • Modelo 1', file:'assets/diversos/playground-baby-tubos-redondos.glb'}],
   ['playgroundbaby2', {title:'Playground Baby • Modelo 2', file:'assets/diversos/playground-baby-sem-rampa-direita.glb'}]
@@ -21,6 +21,7 @@ const lagaresModels = new Map([
   ['trairas', {title:'TRAIRAS', file:'assets/diversos/trairas-3d.glb', decoder:true, uvModel:'trairas'}],
   ['lagares', {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares'}],
   ['lagares2', {title:'Projeto Lagares • Modelo 2', file:'assets/diversos/modelo2-lagares-3d.glb', decoder:true, uvModel:'projeto-lagares-2'}],
+  ['lagares3', {title:'Projeto Lagares • Modelo 3', file:'assets/diversos/modelo3-lagares-3d.glb', decoder:true, uvModel:'projeto-lagares-3'}],
 ]);
 const tokenPattern = /^([a-z0-9]+)\.(\d{10})\.([a-f0-9]{32})(\.[cp])?(\.d(?:[1-9][0-9]?|100))?\.([a-f0-9]{64})$/;
 const saleViewer = /^\/vendas\/3d\/([a-f0-9-]{36})\/([a-z0-9-]+)(?:\/(modelo\.glb))?$/;

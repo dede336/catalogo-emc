@@ -286,7 +286,7 @@
     };
   }
 
-  const lagaresUvModels = new Set(['projeto-lagares','projeto-lagares-2','trairas']);
+  const lagaresUvModels = new Set(['projeto-lagares','projeto-lagares-2','projeto-lagares-3','trairas']);
 
   function uvSwitch(modelId, model, bar, apply) {
     if (!lagaresUvModels.has(modelId) && !/^tramp[1-7]$/.test(modelId)) return;
