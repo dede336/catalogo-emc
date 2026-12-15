@@ -67,6 +67,10 @@ body:not(.catalog-auth) #catalogo,body:not(.catalog-auth) #cover{display:none!im
       <span class="visual"><img data-emc-src="assets/diversos/modelo3-lagares-frente.webp" alt="Projeto Lagares • Modelo 3"></span>
       <span class="tiletext"><strong>Projeto Lagares • Modelo 3</strong><small>Ver em 3D →</small></span>
     </button>
+    <button class="tile" id="abrirDiversos2037" type="button" data-diversos-product="modelo-2037" hidden>
+      <span class="visual"><img data-emc-src="assets/diversos/modelo-2037-frente.webp" alt="Modelo 2037"></span>
+      <span class="tiletext"><strong>Modelo 2037<span class="emc-card-price">R$ 36.500,00</span></strong><small>9,4 m × 3,73 m · Ver em 3D →</small></span>
+    </button>
     <button class="tile" id="abrirTrairas" type="button" data-diversos-product="trairas" hidden>
       <span class="visual"><img data-emc-src="assets/diversos/trairas-frente.webp" alt="TRAIRAS"></span>
       <span class="tiletext"><strong>TRAIRAS</strong><small>Ver em 3D →</small></span>
@@ -4334,7 +4338,7 @@ async function shareModel(number, button) {
   button.disabled = true;
   try {
     const model = String(number);
-    const canShowPrice = model === 'lagares' && !document.documentElement.hasAttribute('data-production-catalog');
+    const canShowPrice = ['lagares','modelo2037'].includes(model) && !document.documentElement.hasAttribute('data-production-catalog');
     const canLimitDevices = await fetch('/api/session', {cache:'no-store'})
       .then(async response => response.ok && (await response.json()).role === 'admin')
       .catch(() => false);
@@ -5550,6 +5554,8 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   const lagares2Id = 'projeto-lagares-2';
   const lagares3Id = 'projeto-lagares-3';
   const lagaresIds = new Set([lagaresId, lagares2Id, lagares3Id, 'trairas']);
+  const modelo2037Id = 'modelo-2037';
+  const diversosDirectIds = new Set([...lagaresIds, modelo2037Id]);
   const babyVariants = {
     1: {path: 'assets/diversos/playground-baby-tubos-redondos.glb', share: 'playgroundbaby'},
     2: {path: 'assets/diversos/playground-baby-sem-rampa-direita.glb', share: 'playgroundbaby2'}
@@ -5558,6 +5564,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   const models = JSON.parse(document.getElementById('ext3DModels').textContent);
   models[vilaId] = {title: 'Playground Baby'};
   models[lagaresId] = {title: 'Projeto Lagares', path: 'assets/diversos/lagares-modelo.glb', share: 'lagares'};
+  models[modelo2037Id] = {title: 'Modelo 2037', path: 'assets/diversos/modelo-2037-3d.glb', share: 'modelo2037', width: 9.4, depth: 3.73};
   models.trairas = {title: 'TRAIRAS', path: 'assets/diversos/trairas-3d.glb', share: 'trairas'};
   models[lagares2Id] = {title: 'Projeto Lagares • Modelo 2', path: 'assets/diversos/modelo2-lagares-3d.glb', share: 'lagares2'};
   models[lagares3Id] = {title: 'Projeto Lagares • Modelo 3', path: 'assets/diversos/modelo3-lagares-3d.glb', share: 'lagares3'};
@@ -5570,7 +5577,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   const lagaresButton = get('abrirLagares');
   const lagaresStatus = get('lagares3DStatus');
   const diversosTiles = new Map([
-    [vilaId, vilaButton], [lagaresId, lagaresButton], [lagares2Id, get('abrirLagares2')], [lagares3Id, get('abrirLagares3')], ['trairas', get('abrirTrairas')]
+    [vilaId, vilaButton], [lagaresId, lagaresButton], [lagares2Id, get('abrirLagares2')], [lagares3Id, get('abrirLagares3')], ['trairas', get('abrirTrairas')], [modelo2037Id, get('abrirDiversos2037')]
   ]);
   const viewer = get('extViewer');
   const stage = get('extCanvas');
@@ -5854,7 +5861,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
       ownsFullscreen = false;
     }
     syncExpand();
-    if (lagaresIds.has(id)) releaseActive();
+    if (diversosDirectIds.has(id)) releaseActive();
     (id === vilaId ? get('babyOpen3D') : diversosTiles.get(id) ?? open).focus();
   }
 
@@ -5902,7 +5909,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   async function openModel(id, trigger, note, variant = babySelected) {
     const entry = models[id];
     const baby = id === vilaId;
-    const lagares = lagaresIds.has(id);
+    const direct = diversosDirectIds.has(id);
     const tile = diversosTiles.get(id);
     const switching = babyVariantButtons.includes(trigger);
     const modelPath = baby ? babyVariants[variant].path : entry?.path || 'assets/exterior/'+id+'.glb';
@@ -5955,8 +5962,8 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
       viewer.setAttribute('aria-label', 'Visualização 3D: ' + title);
       viewer.toggleAttribute('data-diversos', Boolean(tile));
       viewer.toggleAttribute('data-baby', baby);
-      back.textContent = lagares ? '← Voltar aos modelos' : baby ? 'Ver apresentação' : 'Apresentação';
-      catalogs.hidden = lagares;
+      back.textContent = direct ? '← Voltar aos modelos' : baby ? 'Ver apresentação' : 'Apresentação';
+      catalogs.hidden = direct;
       catalogs.textContent = baby ? 'Catálogos' : 'Catálogo';
       toolbar.prepend(...(baby ? [catalogs, back] : [back, catalogs]));
       syncExpand();
@@ -5998,7 +6005,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
     vilaButton.focus();
   };
   babyStart.onclick = () => openModel(vilaId, babyStart, babyStatus);
-  for (const id of lagaresIds) {
+  for (const id of diversosDirectIds) {
     const button = diversosTiles.get(id);
     button.onclick = () => openModel(id, button, lagaresStatus);
   }

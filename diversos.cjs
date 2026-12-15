@@ -21,6 +21,11 @@ const products = new Map([
     assetsPrefix: '/assets/diversos/modelo3-lagares-',
     shareModels: ['lagares3'],
   }],
+  ['modelo-2037', {
+    label: 'Modelo 2037',
+    assetsPrefix: '/assets/diversos/modelo-2037-',
+    shareModels: ['modelo2037'],
+  }],
   ['trairas', {
     label: 'TRAIRAS',
     assetsPrefix: '/assets/diversos/trairas-',

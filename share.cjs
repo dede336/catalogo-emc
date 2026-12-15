@@ -12,14 +12,15 @@ const deriveKey = promisify(crypto.pbkdf2);
 const unzip = promisify(gunzip);
 const unpackGlb = promisify(brotliDecompress);
 const lifetime = 7 * 24 * 60 * 60;
-const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares[23]?|trairas|ext[0-9]{4})$/;
+const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares[23]?|trairas|modelo2037|ext[0-9]{4})$/;
 const babyModels = new Map([
   ['playgroundbaby', {title:'Playground Baby • Modelo 1', file:'assets/diversos/playground-baby-tubos-redondos.glb'}],
   ['playgroundbaby2', {title:'Playground Baby • Modelo 2', file:'assets/diversos/playground-baby-sem-rampa-direita.glb'}]
 ]);
 const lagaresModels = new Map([
+  ['modelo2037', {title:'Modelo 2037', file:'assets/diversos/modelo-2037-3d.glb', decoder:true, dimensions:[9.4,null,3.73], priceTile:'abrirDiversos2037'}],
   ['trairas', {title:'TRAIRAS', file:'assets/diversos/trairas-3d.glb', decoder:true, uvModel:'trairas'}],
-  ['lagares', {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares'}],
+  ['lagares', {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares', priceTile:'abrirLagares'}],
   ['lagares2', {title:'Projeto Lagares • Modelo 2', file:'assets/diversos/modelo2-lagares-3d.glb', decoder:true, uvModel:'projeto-lagares-2'}],
   ['lagares3', {title:'Projeto Lagares • Modelo 3', file:'assets/diversos/modelo3-lagares-3d.glb', decoder:true, uvModel:'projeto-lagares-3'}],
 ]);
@@ -115,12 +116,14 @@ async function removeExpiredBindings(directory, now) {
 
 function modelSource(html, model) {
   if (babyModels.has(model)) return babyModels.get(model);
-  if (model === 'lagares') {
-    const tile = html.match(/<button\b[^>]*\bid="abrirLagares"[^>]*>([\s\S]*?)<\/button>/)?.[1];
+  const diverso = lagaresModels.get(model);
+  if (diverso) {
+    if (!diverso.priceTile) return diverso;
+    const tilePattern = new RegExp('<button\\b[^>]*\\bid="' + diverso.priceTile + '"[^>]*>([\\s\\S]*?)</button>');
+    const tile = html.match(tilePattern)?.[1];
     const price = tile?.match(/<span class="emc-card-price">(R\$ \d{1,3}(?:\.\d{3})*,\d{2})<\/span>/)?.[1];
-    return {...lagaresModels.get(model), price};
+    return {...diverso, price};
   }
-  if (lagaresModels.has(model)) return lagaresModels.get(model);
   if (model.startsWith('ext')) {
     const id = model.slice(3);
     const listing = html.match(/<script type="application\/json" id="ext3DModels">([\s\S]*?)<\/script>/)?.[1];
