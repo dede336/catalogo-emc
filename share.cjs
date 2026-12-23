@@ -12,13 +12,14 @@ const deriveKey = promisify(crypto.pbkdf2);
 const unzip = promisify(gunzip);
 const unpackGlb = promisify(brotliDecompress);
 const lifetime = 7 * 24 * 60 * 60;
-const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares[23]?|trairas|modelo2037|ext[0-9]{4})$/;
+const modelPattern = /^(?:[1-9]|1[0-9]|2[0-5]|cama2m|tramp[1-7]|playgroundbaby2?|lagares[23]?|trairas|modelo2037|modelo2050novo|ext[0-9]{4})$/;
 const babyModels = new Map([
   ['playgroundbaby', {title:'Playground Baby • Modelo 1', file:'assets/diversos/playground-baby-tubos-redondos.glb'}],
   ['playgroundbaby2', {title:'Playground Baby • Modelo 2', file:'assets/diversos/playground-baby-sem-rampa-direita.glb'}]
 ]);
 const lagaresModels = new Map([
   ['modelo2037', {title:'Modelo 2037', file:'assets/diversos/modelo-2037-3d.glb', decoder:true, dimensions:[9.4,null,3.73], priceTile:'abrirDiversos2037'}],
+  ['modelo2050novo', {title:'2050 Novo', file:'assets/diversos/2050-novo-3d.glb', packed:true, priceTile:'abrirDiversos2050Novo'}],
   ['trairas', {title:'TRAIRAS', file:'assets/diversos/trairas-3d.glb', decoder:true, uvModel:'trairas'}],
   ['lagares', {title:'Projeto Lagares', file:'assets/diversos/lagares-modelo.glb', decoder:true, uvModel:'projeto-lagares', priceTile:'abrirLagares'}],
   ['lagares2', {title:'Projeto Lagares • Modelo 2', file:'assets/diversos/modelo2-lagares-3d.glb', decoder:true, uvModel:'projeto-lagares-2'}],
@@ -147,7 +148,7 @@ async function locateAsset(file) {
   try {
     return {file,stat:await fs.stat(file),packed:false};
   } catch (error) {
-    if (error.code !== 'ENOENT' || !/(?:^|\/)assets\/exterior\/\d{4}\.glb$/.test(file)) throw error;
+    if (error.code !== 'ENOENT' || !/(?:^|\/)assets\/(?:exterior\/\d{4}|diversos\/2050-novo-3d)\.glb$/.test(file)) throw error;
     const packedFile = file+'.br';
     return {file:packedFile,stat:await fs.stat(packedFile),packed:true};
   }
@@ -155,7 +156,7 @@ async function locateAsset(file) {
 
 async function readModel(source, root, password) {
   const file = path.join(root,source.file);
-  if (source.exterior) {
+  if (source.exterior || source.packed) {
     const asset = await locateAsset(file);
     const data = await fs.readFile(asset.file);
     return asset.packed ? unpackGlb(data,{maxOutputLength:100*1024*1024}) : data;
@@ -336,7 +337,7 @@ function createShareHandler({root,password,authorized,canOpenModel,canSharePrice
         if (!await canOpenModel(req,model)) return message(res,403,'Este brinquedo precisa de liberação do administrador.');
         if (showPrice && (custom || !source.price)) return message(res,400,'Preço indisponível para este link.');
         if (showPrice && !await canSharePrice(req)) return message(res,403,'Seu perfil não pode compartilhar preços.');
-        if (source.exterior || source.decoder) {
+        if (source.exterior || source.decoder || source.packed) {
           const asset = await locateAsset(path.join(root,source.file)).catch(error => {
             if (error.code !== 'ENOENT') throw error;
             return null;

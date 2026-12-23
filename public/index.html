@@ -71,6 +71,10 @@ body:not(.catalog-auth) #catalogo,body:not(.catalog-auth) #cover{display:none!im
       <span class="visual"><img data-emc-src="assets/diversos/modelo-2037-frente.webp" alt="Modelo 2037"></span>
       <span class="tiletext"><strong>Modelo 2037<span class="emc-card-price">R$ 36.500,00</span></strong><small>9,4 m × 3,73 m · Ver em 3D →</small></span>
     </button>
+    <button class="tile" id="abrirDiversos2050Novo" type="button" data-diversos-product="2050-novo" hidden>
+      <span class="visual"><img data-emc-src="assets/diversos/2050-novo-frente.webp" alt="2050 Novo"></span>
+      <span class="tiletext"><strong>2050 Novo<span class="emc-card-price">R$ 31.500,00</span></strong><small>Ver em 3D →</small></span>
+    </button>
     <button class="tile" id="abrirTrairas" type="button" data-diversos-product="trairas" hidden>
       <span class="visual"><img data-emc-src="assets/diversos/trairas-frente.webp" alt="TRAIRAS"></span>
       <span class="tiletext"><strong>TRAIRAS</strong><small>Ver em 3D →</small></span>
@@ -4338,7 +4342,7 @@ async function shareModel(number, button) {
   button.disabled = true;
   try {
     const model = String(number);
-    const canShowPrice = ['lagares','modelo2037'].includes(model) && !document.documentElement.hasAttribute('data-production-catalog');
+    const canShowPrice = ['lagares','modelo2037','modelo2050novo'].includes(model) && !document.documentElement.hasAttribute('data-production-catalog');
     const canLimitDevices = await fetch('/api/session', {cache:'no-store'})
       .then(async response => response.ok && (await response.json()).role === 'admin')
       .catch(() => false);
@@ -5555,7 +5559,8 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   const lagares3Id = 'projeto-lagares-3';
   const lagaresIds = new Set([lagaresId, lagares2Id, lagares3Id, 'trairas']);
   const modelo2037Id = 'modelo-2037';
-  const diversosDirectIds = new Set([...lagaresIds, modelo2037Id]);
+  const modelo2050NovoId = '2050-novo';
+  const diversosDirectIds = new Set([...lagaresIds, modelo2037Id, modelo2050NovoId]);
   const babyVariants = {
     1: {path: 'assets/diversos/playground-baby-tubos-redondos.glb', share: 'playgroundbaby'},
     2: {path: 'assets/diversos/playground-baby-sem-rampa-direita.glb', share: 'playgroundbaby2'}
@@ -5565,6 +5570,7 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   models[vilaId] = {title: 'Playground Baby'};
   models[lagaresId] = {title: 'Projeto Lagares', path: 'assets/diversos/lagares-modelo.glb', share: 'lagares'};
   models[modelo2037Id] = {title: 'Modelo 2037', path: 'assets/diversos/modelo-2037-3d.glb', share: 'modelo2037', width: 9.4, depth: 3.73};
+  models[modelo2050NovoId] = {title: '2050 Novo', path: 'assets/diversos/2050-novo-3d.glb', share: 'modelo2050novo'};
   models.trairas = {title: 'TRAIRAS', path: 'assets/diversos/trairas-3d.glb', share: 'trairas'};
   models[lagares2Id] = {title: 'Projeto Lagares • Modelo 2', path: 'assets/diversos/modelo2-lagares-3d.glb', share: 'lagares2'};
   models[lagares3Id] = {title: 'Projeto Lagares • Modelo 3', path: 'assets/diversos/modelo3-lagares-3d.glb', share: 'lagares3'};
@@ -5577,7 +5583,8 @@ html:fullscreen:not(.emc-controls-visible) #babyVariantPicker { visibility: hidd
   const lagaresButton = get('abrirLagares');
   const lagaresStatus = get('lagares3DStatus');
   const diversosTiles = new Map([
-    [vilaId, vilaButton], [lagaresId, lagaresButton], [lagares2Id, get('abrirLagares2')], [lagares3Id, get('abrirLagares3')], ['trairas', get('abrirTrairas')], [modelo2037Id, get('abrirDiversos2037')]
+    [vilaId, vilaButton], [lagaresId, lagaresButton], [lagares2Id, get('abrirLagares2')], [lagares3Id, get('abrirLagares3')], ['trairas', get('abrirTrairas')], [modelo2037Id, get('abrirDiversos2037')],
+    [modelo2050NovoId, get('abrirDiversos2050Novo')]
   ]);
   const viewer = get('extViewer');
   const stage = get('extCanvas');
