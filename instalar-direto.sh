@@ -72,6 +72,44 @@ sed -i 's@/personalizados.js?v=2@/personalizados.js?v=1@g' "$base/stage/public/i
  cd "$base/stage"
  node "$base/install.cjs" "$work/original.html"
  node "$work/admin.cjs"
+ node <<'FIXDOCK'
+const fs=require('fs'),file='montador-emc.html'
+let src=fs.readFileSync(file,'utf8')
+function change(from,to){
+ if(src.split(from).length!==2)throw Error('Trecho incompatível: '+from)
+ src=src.replace(from,()=>to)
+}
+change('return original || (referencePorts[key] || []).includes(slot);',`const exact=[recipe.kind,support.template.entry.name,piece.template.entry.name].join('|');
+  return original || (referencePorts[exact] || referencePorts[key] || []).includes(slot);`)
+change('for (const p of normalMounts(item,support)) add(p);',`if(item.template.dock?.kind==='edge'){
+        const choices=allMountPoses(item,support).filter(p=>knownPort(item,support,p.slot));
+        if(choices.length){
+        const blockers=new Map();
+        function block(slot,other){
+          if(!blockers.has(slot))blockers.set(slot,new Set());
+          blockers.get(slot).add(other);
+        }
+        for(const other of jt){
+          if(other===item || !other.link)continue;
+          if(other.link.target===support.id)block(other.link.slot,other);
+          else if(other.template.secondaryPort && tunnelConnector(other)){
+            for(const across of tunnelPoses(other,support,true,true,false)){
+              if(across.distance<.065)block(across.slot,other);
+            }
+          }
+        }
+        for(const p of choices){
+          p.blocking=Array.from(blockers.get(p.slot)||[]);
+          p.occupied=p.blocking.length>0;
+          add(vertical?{...p,vertical:true}:levelPose(item,p));
+        }
+        }
+      }else{
+        for(const p of normalMounts(item,support))add(p);
+      }`)
+new (require('vm').Script)(src.split('<script>').at(-1).split('</script>')[0])
+fs.writeFileSync(file,src)
+FIXDOCK
  for f in server.cjs diversos.cjs personalizados.cjs public/personalizados.js; do node --check "$f"; done
 )
 if [[ -f montador-emc.html ]] && [[ "$(sha256sum montador-emc.html | cut -d' ' -f1)" == 6553aae9257faf5423f2b7a1a12462703454d1bfd9e5b82876edb66ae937fd56 ]]; then
@@ -84,7 +122,7 @@ for f in montador-emc.html personalizados.cjs public/personalizados.js visualiza
  if [[ -f "$f" ]] && ! cmp -s "$f" "$base/stage/$f"; then
   if [[ "$f" == visualizador-emc.html || "$f" == montador-emc.html ]] && cmp -s "$f" "$work/prev/$f"; then continue; fi
   case "$(sha256sum "$f" | cut -d' ' -f1)" in
-   41ea5fe9fde233960e27f3e8989a49c5a2f1fd054a08cfbf1b5d0e61c3147257|fafc6dbd441a5205e545759c5e64edade248dba61eb72b0ccc137bba4bdec520) ;;
+   a2f9482ed4049bb0f8e74f61eff6b80835d7459f362f43eb28ac256b37acd3c4|41ea5fe9fde233960e27f3e8989a49c5a2f1fd054a08cfbf1b5d0e61c3147257|fafc6dbd441a5205e545759c5e64edade248dba61eb72b0ccc137bba4bdec520) ;;
    *) echo "Arquivo modificado localmente: $f"; exit 1;;
   esac
  fi
