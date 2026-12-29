@@ -110,6 +110,59 @@ change('for (const p of normalMounts(item,support)) add(p);',`if(item.template.d
 new (require('vm').Script)(src.split('<script>').at(-1).split('</script>')[0])
 fs.writeFileSync(file,src)
 FIXDOCK
+ node <<'PUBLISH'
+const fs=require('fs'),vm=require('vm')
+const path='montador-emc.html',server='personalizados.cjs'
+let html=fs.readFileSync(path,'utf8'),api=fs.readFileSync(server,'utf8')
+function edit(a,b){
+ if(html.split(a).length!==2)throw Error(a)
+ html=html.replace(a,()=>b)
+}
+edit('disabled>Concluir</button>','disabled>Publicar em Diversos</button>')
+edit('#publishEMC{background:#047566;color:white;order:-1}',`header #publishEMC,#metaEMC button[name=publish]{background:#c0f451;color:#122e23;border:1px solid #99d342;font-weight:800;order:-1}
+#metaEMC button[name=publish]{order:0}
+#metaEMC h2{color:#18382e;margin:0}
+#metaEMC label{color:#18382e}
+#metaEMC #copyRow{display:flex;align-items:center}
+#metaEMC #copyRow[hidden]{display:none}
+#metaEMC #copyRow input{width:18px;height:18px}
+#metaEMC #coverEMC{max-height:20vh}`)
+edit('<button class="primary" name="publish">','<label id="copyRow" hidden><input type="checkbox" name="asCopy">Publicar uma cópia e manter o original</label><button class="primary" name="publish">')
+edit(' finish.disabled=false',` if(id){
+  ce('copyRow').hidden=false
+  const label=()=>{fields.publish.textContent=fields.asCopy.checked?'Publicar cópia em Diversos':'Atualizar em Diversos'}
+  fields.asCopy.onchange=label
+  label()
+ }
+ finish.disabled=false`)
+edit('fetch(api+id,{method:',"fetch(api+(fields.asCopy.checked?'':id),{method:")
+edit('fields.price.value.trim().replace', "fields.price.value.trim().replace(/^(?:R\\$\\s*)?/i,'').replace(/\\.(?=\\d{3}(?:\\.|,|$))/g,'').replace")
+edit('pattern="[0-9]+([,.][0-9]{1,2})?"','pattern="(R\\$\\s*)?([0-9]+|[0-9]{1,3}(\\.[0-9]{3})+)([,.][0-9]{1,2})?"')
+new vm.Script(html.split('<script>').at(-1).split('</script>')[0])
+const start=api.indexOf('"<!doctype html>'),end=api.indexOf('")\n',start)+1
+let panel=JSON.parse(api.slice(start,end))
+if(!panel.includes('d.append(back,frame)'))throw Error('Painel incompatível')
+panel=panel.replace('d.append(back,frame)',`const bar=document.createElement('div')
+ bar.style='height:42px;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 8px'
+ back.textContent='← Voltar'
+ back.style.padding='0 6px'
+ bar.append(back)
+ if(key==='novo'||key.endsWith('/editar')){
+  const publish=button('Publicar em Diversos',()=>{
+   const action=frame.contentDocument?.getElementById('publishEMC')
+   if(!action||action.disabled){alert('Aguarde o carregamento do montador.');return}
+   action.click()
+  })
+  publish.style='background:#c0f451;color:#122e23;font:bold clamp(12px,3.4vw,15px) system-ui;padding:8px 12px;border-radius:8px'
+  bar.append(publish)
+ }
+ d.append(bar,frame)`)
+new vm.Script(panel.split('<script>')[1].split('</script>')[0])
+api=api.slice(0,start)+JSON.stringify(panel)+api.slice(end)
+new vm.Script(api)
+fs.writeFileSync(path,html)
+fs.writeFileSync(server,api)
+PUBLISH
  for f in server.cjs diversos.cjs personalizados.cjs public/personalizados.js; do node --check "$f"; done
 )
 if [[ -f montador-emc.html ]] && [[ "$(sha256sum montador-emc.html | cut -d' ' -f1)" == 6553aae9257faf5423f2b7a1a12462703454d1bfd9e5b82876edb66ae937fd56 ]]; then
@@ -122,7 +175,7 @@ for f in montador-emc.html personalizados.cjs public/personalizados.js visualiza
  if [[ -f "$f" ]] && ! cmp -s "$f" "$base/stage/$f"; then
   if [[ "$f" == visualizador-emc.html || "$f" == montador-emc.html ]] && cmp -s "$f" "$work/prev/$f"; then continue; fi
   case "$(sha256sum "$f" | cut -d' ' -f1)" in
-   a2f9482ed4049bb0f8e74f61eff6b80835d7459f362f43eb28ac256b37acd3c4|41ea5fe9fde233960e27f3e8989a49c5a2f1fd054a08cfbf1b5d0e61c3147257|fafc6dbd441a5205e545759c5e64edade248dba61eb72b0ccc137bba4bdec520) ;;
+   d41ee9b9d0a837223c3165709eb8955ef403b891b802c356891c947b20a4ce1a|70a001664060d878a83f2ebd729022f6f4cf7fed1699b99db553a7ed51d584bc|a2f9482ed4049bb0f8e74f61eff6b80835d7459f362f43eb28ac256b37acd3c4|41ea5fe9fde233960e27f3e8989a49c5a2f1fd054a08cfbf1b5d0e61c3147257|fafc6dbd441a5205e545759c5e64edade248dba61eb72b0ccc137bba4bdec520) ;;
    *) echo "Arquivo modificado localmente: $f"; exit 1;;
   esac
  fi
