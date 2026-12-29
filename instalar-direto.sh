@@ -5,10 +5,10 @@ ref=$(git rev-parse --verify "$1^{commit}")
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 echo "Preparando montador e modelos 3D..."
-for i in {000..024}; do
+for i in {000..026}; do
  git cat-file blob "$ref:montador-emc/parte-$i" || exit 1
 done > "$work/original.html"
-echo "c6e349bb0cd3fe7349697abf3260f420e521b5297976c1f685fff0bddd828523  $work/original.html" | sha256sum -c -
+echo "d16b8ea15fc84c42094316ab1e9a9ea9fb589ed82fcf7570864e96dfcdf0d2d0  $work/original.html" | sha256sum -c -
 cat > "$work/admin.cjs" <<'PATCH'
 const fs=require('fs')
 const read=f=>fs.readFileSync(f,'utf8'),write=(f,s)=>fs.writeFileSync(f,s)
@@ -21,13 +21,14 @@ if(!conta.includes('id="emcMontadorLink"')){
 write('public/conta.html',conta)
 write('public/index.html',read('public/index.html').replace('/personalizados.js?v=1','/personalizados.js?v=2'))
 let viewer=read('montador-emc.html')
+new (require('vm').Script)(viewer.split('<script>').at(-1).split('</script>')[0])
 const start=viewer.lastIndexOf('Ss();\n(async()=>')
 if(start<0)throw Error('Versão incompatível')
 viewer=viewer.slice(0,start)
  .replace(/<dialog id="metaEMC"[\s\S]*?<\/dialog>/,'')
  .replace(/<button id="publishEMC"[^>]*>Concluir<\/button>/,'')
  .replace('<head>',`<head><style>body header,.work aside,#view>*:not(canvas){display:none!important}#view{position:fixed!important;inset:0!important;width:100%!important;height:100%!important}</style>`)
- .replace(/motionCanvas\.addEventListener\([^\n]+/g,'')
+ .replace(/motionCanvas\.addEventListener\([^\n]+,true\);/g,'')
  .replace('Lt.domElement.addEventListener("pointerdown",s=>{vc=', 'if(false)Lt.domElement.addEventListener("pointerdown",s=>{vc=')
  .replace('Lt.domElement.addEventListener("pointerup",s=>{!vc','if(false)Lt.domElement.addEventListener("pointerup",s=>{!vc')
  +`Ss();
@@ -73,8 +74,15 @@ sed -i 's@/personalizados.js?v=2@/personalizados.js?v=1@g' "$base/stage/public/i
  node "$work/admin.cjs"
  for f in server.cjs diversos.cjs personalizados.cjs public/personalizados.js; do node --check "$f"; done
 )
+if [[ -f montador-emc.html ]] && [[ "$(sha256sum montador-emc.html | cut -d' ' -f1)" == 6553aae9257faf5423f2b7a1a12462703454d1bfd9e5b82876edb66ae937fd56 ]]; then
+ mkdir -p "$work/prev/public"
+ cp public/conta.html public/index.html "$work/prev/public/"
+ cp montador-emc.html "$work/prev/"
+ (cd "$work/prev" && node "$work/admin.cjs")
+fi
 for f in montador-emc.html personalizados.cjs public/personalizados.js visualizador-emc.html; do
  if [[ -f "$f" ]] && ! cmp -s "$f" "$base/stage/$f"; then
+  if [[ "$f" == visualizador-emc.html || "$f" == montador-emc.html ]] && cmp -s "$f" "$work/prev/$f"; then continue; fi
   case "$(sha256sum "$f" | cut -d' ' -f1)" in
    41ea5fe9fde233960e27f3e8989a49c5a2f1fd054a08cfbf1b5d0e61c3147257|fafc6dbd441a5205e545759c5e64edade248dba61eb72b0ccc137bba4bdec520) ;;
    *) echo "Arquivo modificado localmente: $f"; exit 1;;
